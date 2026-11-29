@@ -1,5 +1,7 @@
 import os
 import re
+import json
+import unicodedata
 import datetime
 from bs4 import BeautifulSoup
 import firebase_admin
@@ -8,11 +10,14 @@ import requests
 
 # ─── CONFIGURACIÓN FIREBASE ───
 if not firebase_admin._apps:
+    cred_env = os.environ.get("FIREBASE_CREDENTIALS") or os.environ.get("FIREBASE_SERVICE_ACCOUNT")
     cred_path = "firebase-credentials.json"
-    if os.path.exists(cred_path):
+    if cred_env:
+        cred = credentials.Certificate(json.loads(cred_env))
+    elif os.path.exists(cred_path):
         cred = credentials.Certificate(cred_path)
     else:
-        raise RuntimeError("No se encontró firebase-credentials.json")
+        raise RuntimeError("No se encontraron credenciales de Firebase.")
     firebase_admin.initialize_app(cred)
 
 db = firestore.client()
@@ -30,6 +35,17 @@ ANIMALITOS = {
     "24": "Iguana", "25": "Gallina", "26": "Vaca", "27": "Perro", "28": "Zamuro",
     "29": "Elefante", "30": "Caimán", "31": "Lapa", "32": "Ardilla", "33": "Pescado",
     "34": "Venado", "35": "Jirafa", "36": "Culebra"
+}
+
+
+def normalizar_texto_simple(texto: str) -> str:
+    nfkd = unicodedata.normalize("NFKD", texto or "")
+    sin_acentos = "".join(ch for ch in nfkd if not unicodedata.combining(ch))
+    return re.sub(r"\s+", " ", sin_acentos).strip().lower()
+
+
+ANIMAL_POR_NOMBRE = {
+    normalizar_texto_simple(nombre): clave for clave, nombre in ANIMALITOS.items()
 }
 
 MESES = {
@@ -57,10 +73,12 @@ HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
         "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/127.0.0.0 Safari/537.36"
+        "Chrome/128.0.0.0 Safari/537.36"
     ),
-    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "es-VE,es;q=0.9,en;q=0.8",
+    "Referer": "https://lotoven.com/",
+    "Connection": "keep-alive",
 }
 
 RE_FECHA_LOTOVEN = re.compile(
@@ -68,9 +86,17 @@ RE_FECHA_LOTOVEN = re.compile(
     re.IGNORECASE,
 )
 
-# Captura: <numero 00..36> <animal> <hora 08:00 AM .. 07:00 PM>
-RE_SORTEO = re.compile(
-    r"(?<!\d)(00|[0-3]?\d)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ\s-]{2,25}?)\s+(0?[89]:00\s*AM|1[01]:00\s*AM|12:00\s*PM|0?[1-7]:00\s*PM)\b",
+PATRON_HORA = r"(0?[89]:00\s*[Aa][Mm]|1[01]:00\s*[Aa][Mm]|12:00\s*[Pp][Mm]|0?[1-7]:00\s*[Pp][Mm])"
+
+# Formato A: <numero 00..36> <animal> <hora>
+RE_SORTEO_NUM_ANIMAL_HORA = re.compile(
+    rf"(?<!\d)(00|[0-3]?\d)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ\s\-]{{2,25}}?)\s+{PATRON_HORA}\b",
+    re.IGNORECASE,
+)
+
+# Formato B: <hora> <numero 00..36> <animal>
+RE_SORTEO_HORA_NUM_ANIMAL = re.compile(
+    rf"\b{PATRON_HORA}\s+(00|[0-3]?\d)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ\s\-]{{2,25}}?)(?=(?:\s+{PATRON_HORA}\b|\s+(?:00|[0-3]?\d)\s+[A-Za-zÁÉÍÓÚáéíóúÑñ]|$))",
     re.IGNORECASE,
 )
 
@@ -84,7 +110,7 @@ def detectar_fecha_en_bloque(bloque: str) -> str | None:
     if not m:
         return None
     dia = int(m.group(1))
-    mes_nombre = m.group(2).lower()
+    mes_nombre = normalizar_texto_simple(m.group(2))
     anio = int(m.group(3))
     mes = MESES.get(mes_nombre)
     if not mes:
@@ -103,7 +129,7 @@ def normalizar_hora(hora_raw: str) -> str:
 
 
 def normalizar_numero(num_raw: str):
-    n = num_raw.strip()
+    n = (num_raw or "").strip()
     if n == "00":
         return "00"
     if n.isdigit():
@@ -113,24 +139,52 @@ def normalizar_numero(num_raw: str):
     return None
 
 
-def extraer_bloque_ruleta(texto: str, inicio_marcador: str, fin_marcadores: list):
-    idx_inicio = texto.find(inicio_marcador)
+def resolver_animalito(num_raw: str, nombre_raw: str) -> str | None:
+    num = normalizar_numero(num_raw)
+    if num is not None:
+        return num
+    nombre_limpio = normalizar_texto_simple(nombre_raw)
+    return ANIMAL_POR_NOMBRE.get(nombre_limpio)
+
+
+def encontrar_inicio_seccion(texto: str, candidatos: list[str]) -> int:
+    texto_norm = normalizar_texto_simple(texto)
+    for cand in candidatos:
+        idx = texto_norm.find(normalizar_texto_simple(cand))
+        if idx != -1:
+            # Mapear posición aproximada al texto original con espacios colapsados
+            return idx
+    return -1
+
+
+def extraer_bloque_ruleta(texto_colapsado: str, marcadores_inicio: list[str], marcadores_fin: list[str]):
+    texto_norm = normalizar_texto_simple(texto_colapsado)
+    idx_inicio = -1
+    largo_marcador = 0
+
+    for m_ini in marcadores_inicio:
+        pos = texto_norm.find(normalizar_texto_simple(m_ini))
+        if pos != -1:
+            idx_inicio = pos
+            largo_marcador = len(normalizar_texto_simple(m_ini))
+            break
+
     if idx_inicio == -1:
         return {}, None, ""
 
-    subtexto = texto[idx_inicio:]
-    corte = len(subtexto)
-    for marcador_fin in fin_marcadores:
-        pos = subtexto.find(marcador_fin, len(inicio_marcador))
-        if pos != -1 and pos < corte:
-            corte = pos
+    sub_norm = texto_norm[idx_inicio:]
+    corte = len(sub_norm)
+    for m_fin in marcadores_fin:
+        pos_fin = sub_norm.find(normalizar_texto_simple(m_fin), max(1, largo_marcador))
+        if pos_fin != -1 and pos_fin < corte:
+            corte = pos_fin
 
-    bloque = subtexto[:corte]
+    bloque = texto_colapsado[idx_inicio:idx_inicio + corte]
     fecha_bloque = detectar_fecha_en_bloque(bloque)
     resultados = {}
 
-    for match in RE_SORTEO.finditer(bloque):
-        num = normalizar_numero(match.group(1))
+    for match in RE_SORTEO_NUM_ANIMAL_HORA.finditer(bloque):
+        num = resolver_animalito(match.group(1), match.group(2))
         hora = normalizar_hora(match.group(3))
         if num is not None and hora in HORAS_SORTEO and hora not in resultados:
             resultados[hora] = {
@@ -138,7 +192,18 @@ def extraer_bloque_ruleta(texto: str, inicio_marcador: str, fin_marcadores: list
                 "animal": ANIMALITOS[num],
             }
 
-    return resultados, fecha_bloque, bloque[:320]
+    if len(resultados) < 12:
+        for match in RE_SORTEO_HORA_NUM_ANIMAL.finditer(bloque):
+            hora = normalizar_hora(match.group(1))
+            num = resolver_animalito(match.group(2), match.group(3))
+            if num is not None and hora in HORAS_SORTEO and hora not in resultados:
+                resultados[hora] = {
+                    "numero": num,
+                    "animal": ANIMALITOS[num],
+                }
+
+    ordenados = {h: resultados[h] for h in HORAS_SORTEO if h in resultados}
+    return ordenados, fecha_bloque, bloque[:320]
 
 
 def actualizar_resultados():
@@ -146,32 +211,43 @@ def actualizar_resultados():
     lotto_activo = {}
     la_granjita = {}
     fecha_publicada = None
+    texto_plano = ""
 
     try:
         resp = requests.get(URL_LOTOVEN, headers=HEADERS, timeout=25)
         print(f"[LotoVen] {URL_LOTOVEN} -> HTTP {resp.status_code} ({len(resp.text)} bytes)")
-        if resp.status_code == 200 and resp.text.strip():
+        resp.raise_for_status()
+
+        if resp.text.strip():
             soup = BeautifulSoup(resp.text, "html.parser")
+            for tag in soup(["script", "style", "noscript"]):
+                tag.decompose()
             texto_plano = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
 
             lotto_activo, fecha_la, muestra_la = extraer_bloque_ruleta(
                 texto_plano,
-                "Resultados Lotto Activo",
-                ["Resultados La Granjita", "Resultados Lotto Activo 2"],
+                ["Resultados Lotto Activo", "Lotto Activo"],
+                ["Resultados La Granjita", "La Granjita", "Resultados Lotto Activo 2", "Lotto Activo 2"],
             )
             la_granjita, fecha_lg, muestra_lg = extraer_bloque_ruleta(
                 texto_plano,
-                "Resultados La Granjita",
-                ["Resultados Lotto Activo 2", "Resultados Guacharo Activo"],
+                ["Resultados La Granjita", "La Granjita"],
+                ["Resultados Lotto Activo 2", "Lotto Activo 2", "Resultados Guacharo Activo", "Guacharo Activo"],
             )
             fecha_publicada = fecha_la or fecha_lg
 
             if not lotto_activo:
-                print(f"[Debug LottoActivo] Muestra texto: {muestra_la}")
+                print(f"[Debug LottoActivo] Muestra texto: {muestra_la or texto_plano[:240]}")
             if not la_granjita:
-                print(f"[Debug LaGranjita] Muestra texto: {muestra_lg}")
+                print(f"[Debug LaGranjita] Muestra texto: {muestra_lg or texto_plano[240:480]}")
     except Exception as exc:
         print(f"[LotoVen] Error consultando {URL_LOTOVEN}: {exc}")
+
+    if not lotto_activo and not la_granjita:
+        print("⚠️ No se extrajeron sorteos de Lotto Activo ni de La Granjita. No se guarda un documento vacío en Firestore.")
+        if texto_plano:
+            print(f"[Muestra general página]: {texto_plano[:350]}")
+        return
 
     fecha_destino = fecha_publicada or fecha_hoy_vzla
     doc_ref = db.collection(COLECCION_RESULTADOS).document(fecha_destino)
