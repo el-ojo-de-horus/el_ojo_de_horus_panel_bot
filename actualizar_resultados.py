@@ -75,6 +75,21 @@ HORAS_SORTEO = [
     "04:00 PM", "05:00 PM", "06:00 PM", "07:00 PM"
 ]
 
+HORA_A_MINUTOS = {
+    "08:00 AM": 8 * 60,
+    "09:00 AM": 9 * 60,
+    "10:00 AM": 10 * 60,
+    "11:00 AM": 11 * 60,
+    "12:00 PM": 12 * 60,
+    "01:00 PM": 13 * 60,
+    "02:00 PM": 14 * 60,
+    "03:00 PM": 15 * 60,
+    "04:00 PM": 16 * 60,
+    "05:00 PM": 17 * 60,
+    "06:00 PM": 18 * 60,
+    "07:00 PM": 19 * 60,
+}
+
 HEADERS = {
     "User-Agent": (
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -104,8 +119,30 @@ RE_SORTEO_HORA_NUM_ANIMAL = re.compile(
 )
 
 
+def ahora_vzla() -> datetime.datetime:
+    return datetime.datetime.now(VZLA_TZ)
+
+
 def fecha_vzla_str() -> str:
-    return datetime.datetime.now(VZLA_TZ).strftime("%Y-%m-%d")
+    return ahora_vzla().strftime("%Y-%m-%d")
+
+
+def hora_ya_ocurrio(hora_norm: str, fecha_destino: str) -> bool:
+    hoy_str = fecha_vzla_str()
+    # Si la fecha del documento es anterior a hoy, todas las horas ya ocurrieron
+    if fecha_destino < hoy_str:
+        return True
+    # Si es de una fecha futura, ninguna hora ha ocurrido aún
+    if fecha_destino > hoy_str:
+        return False
+
+    mins_sorteo = HORA_A_MINUTOS.get(hora_norm)
+    if mins_sorteo is None:
+        return False
+
+    ahora = ahora_vzla()
+    mins_actuales = ahora.hour * 60 + ahora.minute
+    return mins_actuales >= mins_sorteo
 
 
 def detectar_fecha_en_bloque(bloque: str) -> str | None:
@@ -142,12 +179,21 @@ def normalizar_numero(num_raw: str):
     return None
 
 
-def resolver_animalito(num_raw: str, nombre_raw: str) -> str | None:
-    num = normalizar_numero(num_raw)
-    if num is not None:
-        return num
+def resolver_animalito_estricto(num_raw: str, nombre_raw: str) -> str | None:
+    """
+    Valida que el nombre del animalito exista y coincida con el número,
+    evitando falsos positivos por marcas de agua o dígitos sueltos.
+    """
     nombre_limpio = normalizar_texto_simple(nombre_raw)
-    return ANIMAL_POR_NOMBRE.get(nombre_limpio)
+    num_por_nombre = ANIMAL_POR_NOMBRE.get(nombre_limpio)
+    num_por_digito = normalizar_numero(num_raw)
+
+    if num_por_nombre is not None:
+        if num_por_digito is not None and num_por_digito != num_por_nombre:
+            return None
+        return num_por_nombre
+
+    return None
 
 
 def extraer_bloque_ruleta(texto_colapsado: str, marcadores_inicio: list[str], marcadores_fin: list[str]):
@@ -179,7 +225,7 @@ def extraer_bloque_ruleta(texto_colapsado: str, marcadores_inicio: list[str], ma
 
             resultados = {}
             for match in RE_SORTEO_NUM_ANIMAL_HORA.finditer(bloque):
-                num = resolver_animalito(match.group(1), match.group(2))
+                num = resolver_animalito_estricto(match.group(1), match.group(2))
                 hora = normalizar_hora(match.group(3))
                 if num is not None and hora in HORAS_SORTEO and hora not in resultados:
                     resultados[hora] = {
@@ -190,7 +236,7 @@ def extraer_bloque_ruleta(texto_colapsado: str, marcadores_inicio: list[str], ma
             if len(resultados) < 12:
                 for match in RE_SORTEO_HORA_NUM_ANIMAL.finditer(bloque):
                     hora = normalizar_hora(match.group(1))
-                    num = resolver_animalito(match.group(2), match.group(3))
+                    num = resolver_animalito_estricto(match.group(2), match.group(3))
                     if num is not None and hora in HORAS_SORTEO and hora not in resultados:
                         resultados[hora] = {
                             "numero": num,
@@ -240,16 +286,16 @@ def consultar_fuente(nombre: str, url: str):
     return lotto_activo, la_granjita, fecha_fuente, texto_plano
 
 
-def fusionar_sorteos(destino: dict, nuevos: dict):
+def fusionar_sorteos(destino: dict, nuevos: dict, fecha_destino: str):
     for hora, dato in (nuevos or {}).items():
-        if hora not in destino:
+        if hora not in destino and hora_ya_ocurrio(hora, fecha_destino):
             destino[hora] = dato
 
 
 def actualizar_resultados():
     fecha_hoy_vzla = fecha_vzla_str()
-    lotto_activo = {}
-    la_granjita = {}
+    lotto_activo_raw = {}
+    la_granjita_raw = {}
     fecha_publicada = None
     ultima_muestra = ""
 
@@ -267,29 +313,44 @@ def actualizar_resultados():
             if fecha_src and not fecha_publicada:
                 fecha_publicada = fecha_src
 
-            fusionar_sorteos(lotto_activo, la_src)
-            fusionar_sorteos(la_granjita, lg_src)
+            # Guardamos primero lo extraído y filtramos por hora al consolidar con la fecha destino
+            for h, d in la_src.items():
+                if h not in lotto_activo_raw:
+                    lotto_activo_raw[h] = d
+            for h, d in lg_src.items():
+                if h not in la_granjita_raw:
+                    la_granjita_raw[h] = d
 
             print(
                 f"[{nombre}] Lotto Activo: {len(la_src)} | "
                 f"La Granjita: {len(lg_src)} | Fecha: {fecha_src or 'N/A'}"
             )
 
-            if len(lotto_activo) == 12 and len(la_granjita) == 12:
+            if len(lotto_activo_raw) == 12 and len(la_granjita_raw) == 12:
                 break
         except Exception as exc:
             print(f"[{nombre}] Error consultando {url}: {exc}")
 
-    if not lotto_activo and not la_granjita:
+    if not lotto_activo_raw and not la_granjita_raw:
         print("⚠️ No se extrajeron sorteos de Lotto Activo ni de La Granjita en ninguna fuente. No se guarda documento vacío.")
         if ultima_muestra:
             print(f"[Muestra general]: {ultima_muestra}")
         return
 
+    fecha_destino = fecha_publicada or fecha_hoy_vzla
+
+    lotto_activo = {}
+    la_granjita = {}
+    fusionar_sorteos(lotto_activo, lotto_activo_raw, fecha_destino)
+    fusionar_sorteos(la_granjita, la_granjita_raw, fecha_destino)
+
     lotto_activo = {h: lotto_activo[h] for h in HORAS_SORTEO if h in lotto_activo}
     la_granjita = {h: la_granjita[h] for h in HORAS_SORTEO if h in la_granjita}
 
-    fecha_destino = fecha_publicada or fecha_hoy_vzla
+    if not lotto_activo and not la_granjita:
+        print(f"⚠️ No hay sorteos válidos ya ocurridos a la hora actual en Venezuela ({ahora_vzla().strftime('%I:%M %p')}).")
+        return
+
     doc_ref = db.collection(COLECCION_RESULTADOS).document(fecha_destino)
     payload = {"fecha": fecha_destino}
 
