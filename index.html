@@ -28,6 +28,70 @@
       margin: 0 auto;
     }
 
+    /* OVERLAY VIDEO INTRO DIARIO */
+    .intro-video-overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: #050811;
+      z-index: 400;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      padding: 16px;
+      animation: fadeIn 0.2s ease-out;
+    }
+    .intro-video-overlay.activo {
+      display: flex;
+    }
+    .intro-video-marco {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+      max-height: 84vh;
+      border-radius: 18px;
+      overflow: hidden;
+      border: 1.5px solid rgba(250, 204, 21, 0.45);
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.85);
+      background: #000000;
+    }
+    .intro-video-marco video {
+      width: 100%;
+      height: auto;
+      max-height: 82vh;
+      display: block;
+      object-fit: contain;
+    }
+    .btn-saltar-intro {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      background: rgba(15, 23, 42, 0.82);
+      color: #fde047;
+      border: 1px solid rgba(250, 204, 21, 0.5);
+      border-radius: 999px;
+      padding: 6px 14px;
+      font-size: 12.5px;
+      font-weight: 800;
+      cursor: pointer;
+      z-index: 10;
+      backdrop-filter: blur(4px);
+    }
+    .btn-sonido-intro {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      background: rgba(15, 23, 42, 0.82);
+      color: #f8fafc;
+      border: 1px solid rgba(148, 163, 184, 0.45);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      z-index: 10;
+    }
+
     /* PANTALLA INICIAL CON TU LOGO */
     .bienvenida-box {
       background: rgba(30, 41, 59, 0.9);
@@ -531,6 +595,18 @@
   </style>
 </head>
 <body>
+
+  <!-- OVERLAY DE VIDEO INTRO (1 VEZ AL DÍA) -->
+  <div id="overlayIntroVideo" class="intro-video-overlay" aria-label="Presentación El Ojo De Horus">
+    <div class="intro-video-marco">
+      <button type="button" id="btnSaltarIntro" class="btn-saltar-intro">Saltar →</button>
+      <button type="button" id="btnSonidoIntro" class="btn-sonido-intro">🔊 Activar sonido</button>
+      <video id="videoIntroHorus" playsinline muted preload="auto">
+        <source src="img/intro.mp4" type="video/mp4" />
+      </video>
+    </div>
+  </div>
+
   <div class="contenedor-bot">
 
     <!-- PANTALLA INICIAL CON TU LOGO -->
@@ -777,9 +853,67 @@
 
   </div>
 
-  <!-- CONTROL INDEPENDIENTE DE NAVEGACIÓN Y MODAL -->
+  <!-- CONTROL INDEPENDIENTE DE VIDEO INTRO (1 VEZ AL DÍA), NAVEGACIÓN Y MODAL -->
   <script>
     (function () {
+      function fechaHoyCaracas() {
+        const partes = new Intl.DateTimeFormat("en-CA", {
+          timeZone: "America/Caracas",
+          year: "numeric",
+          month: "2-digit",
+          day: "2-digit"
+        }).formatToParts(new Date());
+        const anio = partes.find(p => p.type === "year")?.value || "2026";
+        const mes = partes.find(p => p.type === "month")?.value || "01";
+        const dia = partes.find(p => p.type === "day")?.value || "01";
+        return `${anio}-${mes}-${dia}`;
+      }
+
+      const overlayIntro = document.getElementById("overlayIntroVideo");
+      const videoIntro = document.getElementById("videoIntroHorus");
+      const btnSaltarIntro = document.getElementById("btnSaltarIntro");
+      const btnSonidoIntro = document.getElementById("btnSonidoIntro");
+      const claveIntroHoy = `horus_intro_visto_${fechaHoyCaracas()}`;
+
+      function cerrarIntroVideo() {
+        if (videoIntro) {
+          try {
+            videoIntro.pause();
+            videoIntro.currentTime = 0;
+          } catch (_) {}
+        }
+        if (overlayIntro) {
+          overlayIntro.classList.remove("activo");
+        }
+        localStorage.setItem(claveIntroHoy, "1");
+      }
+
+      if (overlayIntro && videoIntro && localStorage.getItem(claveIntroHoy) !== "1") {
+        overlayIntro.classList.add("activo");
+        localStorage.setItem(claveIntroHoy, "1");
+
+        const promesaPlay = videoIntro.play();
+        if (promesaPlay && typeof promesaPlay.catch === "function") {
+          promesaPlay.catch(() => {
+            cerrarIntroVideo();
+          });
+        }
+
+        videoIntro.addEventListener("ended", cerrarIntroVideo);
+        videoIntro.addEventListener("error", cerrarIntroVideo);
+
+        if (btnSaltarIntro) {
+          btnSaltarIntro.addEventListener("click", cerrarIntroVideo);
+        }
+
+        if (btnSonidoIntro) {
+          btnSonidoIntro.addEventListener("click", () => {
+            videoIntro.muted = !videoIntro.muted;
+            btnSonidoIntro.textContent = videoIntro.muted ? "🔊 Activar sonido" : "🔇 Silenciar";
+          });
+        }
+      }
+
       const bienvenidaBox = document.getElementById("vistaBienvenida");
       const botonesTab = document.querySelectorAll(".btn-tab");
       const vistas = document.querySelectorAll(".vista-seccion");
@@ -924,7 +1058,6 @@
         const ahoraMs = Date.now();
         const horaTexto = `${fechaHoy} ${horaVzlaTexto()}`;
 
-        // 1. Registro histórico global (solo suma 1 vez por usuario en toda la historia)
         const claveGlobal = `horus_global_reg_${uid}`;
         if (localStorage.getItem(claveGlobal) !== "1") {
           const globalRef = doc(db, "analitica_global", "resumen");
@@ -936,7 +1069,6 @@
           localStorage.setItem(claveGlobal, "1");
         }
 
-        // 2. Registro diario + actividad reciente (para "Activos Ahora")
         const claveVistaDia = `horus_visto_${fechaHoy}_${uid}`;
         const yaContadoUsuarioHoy = localStorage.getItem(claveVistaDia) === "1";
 
