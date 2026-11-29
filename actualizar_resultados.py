@@ -147,63 +147,64 @@ def resolver_animalito(num_raw: str, nombre_raw: str) -> str | None:
     return ANIMAL_POR_NOMBRE.get(nombre_limpio)
 
 
-def encontrar_inicio_seccion(texto: str, candidatos: list[str]) -> int:
-    texto_norm = normalizar_texto_simple(texto)
-    for cand in candidatos:
-        idx = texto_norm.find(normalizar_texto_simple(cand))
-        if idx != -1:
-            # Mapear posición aproximada al texto original con espacios colapsados
-            return idx
-    return -1
-
-
 def extraer_bloque_ruleta(texto_colapsado: str, marcadores_inicio: list[str], marcadores_fin: list[str]):
     texto_norm = normalizar_texto_simple(texto_colapsado)
-    idx_inicio = -1
-    largo_marcador = 0
+    mejor_resultado = {}
+    mejor_fecha = None
+    muestra_debug = ""
 
     for m_ini in marcadores_inicio:
-        pos = texto_norm.find(normalizar_texto_simple(m_ini))
-        if pos != -1:
-            idx_inicio = pos
-            largo_marcador = len(normalizar_texto_simple(m_ini))
+        m_ini_norm = normalizar_texto_simple(m_ini)
+        pos_busqueda = 0
+
+        while True:
+            idx_inicio = texto_norm.find(m_ini_norm, pos_busqueda)
+            if idx_inicio == -1:
+                break
+
+            sub_norm = texto_norm[idx_inicio:]
+            corte = len(sub_norm)
+            for m_fin in marcadores_fin:
+                m_fin_norm = normalizar_texto_simple(m_fin)
+                pos_fin = sub_norm.find(m_fin_norm, len(m_ini_norm))
+                if pos_fin != -1 and pos_fin < corte:
+                    corte = pos_fin
+
+            bloque = texto_colapsado[idx_inicio:idx_inicio + corte]
+            if not muestra_debug:
+                muestra_debug = bloque[:320]
+
+            resultados = {}
+            for match in RE_SORTEO_NUM_ANIMAL_HORA.finditer(bloque):
+                num = resolver_animalito(match.group(1), match.group(2))
+                hora = normalizar_hora(match.group(3))
+                if num is not None and hora in HORAS_SORTEO and hora not in resultados:
+                    resultados[hora] = {
+                        "numero": num,
+                        "animal": ANIMALITOS[num],
+                    }
+
+            if len(resultados) < 12:
+                for match in RE_SORTEO_HORA_NUM_ANIMAL.finditer(bloque):
+                    hora = normalizar_hora(match.group(1))
+                    num = resolver_animalito(match.group(2), match.group(3))
+                    if num is not None and hora in HORAS_SORTEO and hora not in resultados:
+                        resultados[hora] = {
+                            "numero": num,
+                            "animal": ANIMALITOS[num],
+                        }
+
+            if len(resultados) > len(mejor_resultado):
+                mejor_resultado = resultados
+                mejor_fecha = detectar_fecha_en_bloque(bloque)
+
+            pos_busqueda = idx_inicio + len(m_ini_norm)
+
+        if mejor_resultado:
             break
 
-    if idx_inicio == -1:
-        return {}, None, ""
-
-    sub_norm = texto_norm[idx_inicio:]
-    corte = len(sub_norm)
-    for m_fin in marcadores_fin:
-        pos_fin = sub_norm.find(normalizar_texto_simple(m_fin), max(1, largo_marcador))
-        if pos_fin != -1 and pos_fin < corte:
-            corte = pos_fin
-
-    bloque = texto_colapsado[idx_inicio:idx_inicio + corte]
-    fecha_bloque = detectar_fecha_en_bloque(bloque)
-    resultados = {}
-
-    for match in RE_SORTEO_NUM_ANIMAL_HORA.finditer(bloque):
-        num = resolver_animalito(match.group(1), match.group(2))
-        hora = normalizar_hora(match.group(3))
-        if num is not None and hora in HORAS_SORTEO and hora not in resultados:
-            resultados[hora] = {
-                "numero": num,
-                "animal": ANIMALITOS[num],
-            }
-
-    if len(resultados) < 12:
-        for match in RE_SORTEO_HORA_NUM_ANIMAL.finditer(bloque):
-            hora = normalizar_hora(match.group(1))
-            num = resolver_animalito(match.group(2), match.group(3))
-            if num is not None and hora in HORAS_SORTEO and hora not in resultados:
-                resultados[hora] = {
-                    "numero": num,
-                    "animal": ANIMALITOS[num],
-                }
-
-    ordenados = {h: resultados[h] for h in HORAS_SORTEO if h in resultados}
-    return ordenados, fecha_bloque, bloque[:320]
+    ordenados = {h: mejor_resultado[h] for h in HORAS_SORTEO if h in mejor_resultado}
+    return ordenados, mejor_fecha, muestra_debug
 
 
 def actualizar_resultados():
