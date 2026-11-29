@@ -22,6 +22,7 @@ VZLA_TZ = datetime.timezone(datetime.timedelta(hours=-4))
 COLECCION_RESULTADOS = "resultados_diarios"
 COLECCION_PROYECCIONES = "proyecciones"
 CARPETA_IMG = "img"
+HORA_CIERRE_MINUTOS = 20 * 60  # 08:00 PM hora de Venezuela
 
 HORAS_ORDENADAS = [
     "08:00 AM", "09:00 AM", "10:00 AM", "11:00 AM",
@@ -65,7 +66,6 @@ TERMINALES = {
     9: ["9", "19", "29"],
 }
 
-# Tabla Técnica de Jale Profesional (corregida y normalizada; 35 = Jirafa)
 TABLA_JALE = {
     "0":  {"jala": ["00", "33", "30"], "familia": "Trinidad del Agua"},
     "00": {"jala": ["0", "33", "29"],  "familia": "Los Gigantes del Agua"},
@@ -115,8 +115,12 @@ ORDEN_CLAVES_ANIMALITOS = [
 ]
 
 
+def ahora_vzla() -> datetime.datetime:
+    return datetime.datetime.now(VZLA_TZ)
+
+
 def fecha_vzla() -> datetime.date:
-    return datetime.datetime.now(VZLA_TZ).date()
+    return ahora_vzla().date()
 
 
 def formatear_fecha_es(fecha: datetime.date) -> dict:
@@ -143,22 +147,26 @@ def normalizar_clave_animal(num_raw) -> str:
     return s
 
 
-def formatear_etiqueta_animal(clave: str, con_parentesis: bool = False) -> str:
-    c = normalizar_clave_animal(clave)
-    nombre = ANIMALITOS.get(c, "")
-    etiqueta_num = "00" if c == "00" else c.zfill(2)
-    if con_parentesis and nombre:
-        return f"{nombre} ({etiqueta_num})"
-    return f"{etiqueta_num} {nombre}".strip()
-
-
 def nombre_animal(num_raw) -> str:
     clave = normalizar_clave_animal(num_raw)
     return ANIMALITOS.get(clave, "")
 
 
+def formatear_etiqueta_animal(clave: str, con_parentesis: bool = False) -> str:
+    c = normalizar_clave_animal(clave)
+    nombre = ANIMALITOS.get(c, "")
+    if c == "00":
+        etiqueta_num = "00"
+    elif c == "0":
+        etiqueta_num = "0"
+    else:
+        etiqueta_num = c.zfill(2)
+    if con_parentesis and nombre:
+        return f"{nombre} ({etiqueta_num})"
+    return f"{etiqueta_num} {nombre}".strip()
+
+
 def buscar_imagen_animalito(num_raw, carpeta: str = CARPETA_IMG) -> str:
-    """Busca un archivo de imagen en la carpeta img/ acorde al número del animalito."""
     clave = normalizar_clave_animal(num_raw)
     candidatos_base = [clave]
     if clave != "00" and clave.isdigit():
@@ -189,7 +197,6 @@ def buscar_imagen_animalito(num_raw, carpeta: str = CARPETA_IMG) -> str:
 
 
 def jornada_esta_completa(data_hoy: dict) -> tuple[bool, dict]:
-    """Verifica que lotto_activo y la_granjita tengan las 12 horas completas (08:00 AM - 07:00 PM)."""
     if not isinstance(data_hoy, dict) or not data_hoy:
         return False, {
             "lotto_activo": list(HORAS_ORDENADAS),
@@ -219,7 +226,6 @@ def jornada_esta_completa(data_hoy: dict) -> tuple[bool, dict]:
 
 
 def obtener_ultimo_cierre(data_hoy: dict) -> dict:
-    """Obtiene el último animalito sorteado en el día (priorizando Lotto Activo y luego La Granjita)."""
     for op in ("lotto_activo", "la_granjita"):
         bloque = data_hoy.get(op)
         if isinstance(bloque, dict):
@@ -333,7 +339,6 @@ def analizar_cinta_dia(data_hoy: dict):
 
 
 def seleccionar_clave_unica(candidatas, usados: set, respaldo_pool: list) -> str:
-    """Devuelve la primera clave normalizada válida no repetida en `usados`."""
     for raw in candidatas:
         clave = normalizar_clave_animal(raw)
         if clave in ANIMALITOS and clave not in usados:
@@ -364,7 +369,6 @@ def calcular_top_5_probables(
     historico: Counter,
     conteo_term_hoy: Counter,
 ) -> list:
-    """Selecciona los 5 animalitos con mayor probabilidad según convergencia de señales y Tabla de Jale."""
     terminales_opuestos = {(t + 5) % 10 for t in saturadas}
     if not terminales_opuestos:
         terminales_opuestos.add((vertice + 5) % 10)
@@ -424,7 +428,6 @@ def construir_analisis_html(
     fijos_formateados: dict,
     top_5_probables: list,
 ) -> tuple[str, str]:
-    """Genera el título y el bloque HTML de análisis técnico que leerá y pintará index.html."""
     dia_base_minus = DIAS_ES[hoy.weekday()].lower()
     dia_proy_cap = DIAS_ES[manana.weekday()]
     titulo_html = f"<h2>📉 Análisis de Cinta y Detección de Bloqueos para el {dia_proy_cap}</h2>"
@@ -485,16 +488,16 @@ def construir_analisis_html(
     destacado_2 = formatear_etiqueta_animal(top_5_probables[1]["numero"], con_parentesis=True) if len(top_5_probables) > 1 else impulso_b
 
     top_destacado = conteo_total.most_common(2)
-    ref_1 = formatear_etiqueta_animal(top_destacado[0][0], con_parentesis=True) if len(top_destacado) > 0 else "Perro (27)"
-    ref_2 = formatear_etiqueta_animal(top_destacado[1][0], con_parentesis=True) if len(top_destacado) > 1 else "Alacrán (04)"
+    ref_1 = formatear_etiqueta_animal(top_destacado[0][0], con_parentesis=True) if len(top_destacado) > 0 else formatear_etiqueta_animal("27", con_parentesis=True)
+    ref_2 = formatear_etiqueta_animal(top_destacado[1][0], con_parentesis=True) if len(top_destacado) > 1 else formatear_etiqueta_animal("4", con_parentesis=True)
 
     p1 = (
         f"<p>En la lectura de cinta del {dia_base_minus} detectamos una fuerte concentración en la "
         f"<strong>Terminal {txt_terminales}</strong> ({txt_eventos}). Aplicando la "
         f"<strong>Mecánica de Ruptura</strong> y la <strong>Tabla de Jale</strong>, el algoritmo libera presión "
         f"impulsando la tracción hacia el <strong>{impulso_a}</strong> y el <strong>{impulso_b}</strong>, "
-        f"reforzando la continuidad del <strong>{refuerzo_c}</strong> y la proyección de la "
-        f"<strong>{proy_d}</strong> y el <strong>{proy_e}</strong>.</p>"
+        f"reforzando la continuidad del <strong>{refuerzo_c}</strong> y la proyección del <strong>{proy_d}</strong> "
+        f"y el <strong>{proy_e}</strong>.</p>"
     )
 
     p2 = (
@@ -514,7 +517,6 @@ def construir_dato_auditor_html(
     fijos_formateados: dict,
     top_5_probables: list,
 ) -> tuple[str, str]:
-    """Genera el texto plano y el bloque HTML del Dato Caliente de la Hora para index.html."""
     dia_proy_minus = DIAS_ES[manana.weekday()].lower()
 
     rep_la = [c for c, cant in conteo_la.most_common() if cant >= 2]
@@ -558,7 +560,6 @@ def construir_pronostico_html(
     fijos_formateados: dict,
     imagen_cierre: str,
 ) -> tuple[str, str]:
-    """Genera el título y el bloque HTML de Los 5 Fijos para que index.html solo lo pinte."""
     dia_proy_cap = DIAS_ES[manana.weekday()]
     mes_proy_cap = MESES_ES[manana.month].capitalize()
     titulo_texto = f"📊 Los 5 Fijos del {dia_proy_cap} {manana.day:02d} de {mes_proy_cap}"
@@ -566,10 +567,10 @@ def construir_pronostico_html(
     def item_fijo(clave_fijo: str, etiqueta_pilar: str, clase_color: str) -> str:
         datos = fijos_formateados.get(clave_fijo, {})
         num = normalizar_clave_animal(datos.get("numero", ""))
-        animal = datos.get("animal") or nombre_animal(num)
+        animal = nombre_animal(num) or datos.get("animal") or ""
         etiqueta_animal = "--"
         if num and animal:
-            etiqueta_animal = f"{'00' if num == '00' else num.zfill(2)} {animal}"
+            etiqueta_animal = f"{num} {animal}" if num in ("0", "00") else f"{num.zfill(2)} {animal}"
         elif num:
             etiqueta_animal = formatear_etiqueta_animal(num)
         return (
@@ -597,12 +598,21 @@ def construir_pronostico_html(
 
 
 def generar_proyeccion():
-    hoy = fecha_vzla()
+    ahora = ahora_vzla()
+    hoy = ahora.date()
     manana = hoy + datetime.timedelta(days=1)
 
     hoy_str = hoy.isoformat()
     manana_str = manana.isoformat()
     fecha_info = formatear_fecha_es(manana)
+
+    mins_actuales = ahora.hour * 60 + ahora.minute
+    if mins_actuales < HORA_CIERRE_MINUTOS:
+        print(
+            f"⏳ Aún no es la hora de cierre nocturno en Venezuela ({ahora.strftime('%I:%M %p')}). "
+            f"La proyección de {manana_str} se genera a partir de las 08:00 PM."
+        )
+        return
 
     doc_hoy = db.collection(COLECCION_RESULTADOS).document(hoy_str).get()
     data_hoy = doc_hoy.to_dict() if doc_hoy.exists else {}
@@ -640,22 +650,18 @@ def generar_proyeccion():
     usados = set()
     fijos_raw = {}
 
-    # 1. Deuda histórica dentro del universo
     cand_deuda = sorted(universo_nums, key=lambda n: historico.get(n, 0))
     fijos_raw["Deuda_Historica"] = seleccionar_clave_unica(cand_deuda, usados, pool_respaldo)
 
-    # 2. Vértice simetría
     cand_simetria = list(TERMINALES[vertice][1:]) + list(TERMINALES[vertice][:1])
     fijos_raw["Vertice_Simetria"] = seleccionar_clave_unica(cand_simetria, usados, pool_respaldo)
 
-    # 3. Triangulación VIP
     if triangulaciones:
         cand_triangulacion = list(triangulaciones) + list(TERMINALES[bases[0]])
     else:
         cand_triangulacion = list(TERMINALES[bases[0]])
     fijos_raw["Triangulacion_VIP"] = seleccionar_clave_unica(cand_triangulacion, usados, pool_respaldo)
 
-    # 4. Mecánica de ruptura
     if saturadas:
         t_sat = saturadas[0]
         t_op = (t_sat + 5) % 10
@@ -665,11 +671,9 @@ def generar_proyeccion():
         cand_ruptura = list(TERMINALES[t_op_v])
     fijos_raw["Mecanica_Ruptura"] = seleccionar_clave_unica(cand_ruptura, usados, pool_respaldo)
 
-    # 5. Espejo acuático
     v_clave = normalizar_clave_animal(fijos_raw["Vertice_Simetria"])
-    if v_clave in ("0", "10", "20", "30"):
-        espejo_primario = "00" if v_clave != "00" else "0"
-        cand_espejo = [espejo_primario, "0", "00"] + list(TERMINALES[0])
+    if v_clave in ("0", "00", "10", "20", "30"):
+        cand_espejo = ["00", "0", "10", "20", "30"]
     else:
         term_v = int(v_clave[-1])
         cand_espejo = [str(term_v)] + list(TERMINALES[term_v])
