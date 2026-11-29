@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>El Ojo De Horus — Panel del Bot</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
@@ -438,10 +439,19 @@
       padding: 12px;
       text-align: center;
     }
+    .admin-kpi-card.destacada {
+      grid-column: span 2;
+      background: linear-gradient(135deg, #1e293b 0%, #172554 100%);
+      border-color: #3b82f6;
+    }
     .admin-kpi-valor {
       font-size: 24px;
       font-weight: 900;
       color: #fde047;
+    }
+    .admin-kpi-card.destacada .admin-kpi-valor {
+      font-size: 30px;
+      color: #60a5fa;
     }
     .admin-kpi-label {
       font-size: 11.5px;
@@ -704,17 +714,25 @@
         <p id="adminFechaResumen" class="text-xs text-slate-400 text-center mb-2">Jornada VZLA: --</p>
 
         <div class="admin-grid-kpis">
+          <div class="admin-kpi-card destacada">
+            <div class="admin-kpi-valor" id="kpiTotalUsuariosBot">0</div>
+            <div class="admin-kpi-label">Total Personas que Han Activado el Bot (Histórico)</div>
+          </div>
           <div class="admin-kpi-card">
             <div class="admin-kpi-valor" id="kpiUsuariosUnicos">0</div>
             <div class="admin-kpi-label">Usuarios Únicos Hoy</div>
           </div>
           <div class="admin-kpi-card">
+            <div class="admin-kpi-valor" id="kpiUsuariosActivos">0</div>
+            <div class="admin-kpi-label">Activos Ahora (15 min)</div>
+          </div>
+          <div class="admin-kpi-card" style="grid-column: span 2;">
             <div class="admin-kpi-valor" id="kpiVisitasTotales">0</div>
-            <div class="admin-kpi-label">Aperturas de Panel Hoy</div>
+            <div class="admin-kpi-label">Aperturas Totales de Panel Hoy</div>
           </div>
         </div>
 
-        <div class="text-xs font-bold uppercase tracking-wider text-yellow-300 mb-2">Clics por botón</div>
+        <div class="text-xs font-bold uppercase tracking-wider text-yellow-300 mb-2">Clics por botón hoy</div>
         <div class="admin-fila-boton">
           <span>🔮 Pronóstico de Hoy</span>
           <span class="admin-badge" id="clicVistaPronostico">0</span>
@@ -829,6 +847,10 @@
     const CLAVE_ADMIN_SECRETA = "HORUS2026"; // <-- Cambia esto por tu clave secreta
 
     try {
+      if (window.Telegram?.WebApp) {
+        window.Telegram.WebApp.ready();
+      }
+
       const { initializeApp } = await import("https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js");
       const {
         getFirestore,
@@ -880,10 +902,16 @@
         return localStorage.getItem("horus_es_admin") === "1";
       }
 
-      function obtenerIdUsuarioAnonimo() {
+      function obtenerIdUsuario() {
+        const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user;
+        if (tgUser && tgUser.id) {
+          const tgId = `tg_${tgUser.id}`;
+          localStorage.setItem("horus_anon_uid", tgId);
+          return tgId;
+        }
         let uid = localStorage.getItem("horus_anon_uid");
         if (!uid) {
-          uid = "u_" + Math.random().toString(36).slice(2, 10) + "_" + Date.now().toString(36);
+          uid = "web_" + Math.random().toString(36).slice(2, 10) + "_" + Date.now().toString(36);
           localStorage.setItem("horus_anon_uid", uid);
         }
         return uid;
@@ -892,15 +920,32 @@
       async function registrarVisitaInicial() {
         if (esAdminEnDispositivo()) return;
         const fechaHoy = obtenerFechaVzla(0);
-        const uid = obtenerIdUsuarioAnonimo();
-        const claveVistaDia = `horus_visto_${fechaHoy}`;
+        const uid = obtenerIdUsuario();
+        const ahoraMs = Date.now();
+        const horaTexto = `${fechaHoy} ${horaVzlaTexto()}`;
+
+        // 1. Registro histórico global (solo suma 1 vez por usuario en toda la historia)
+        const claveGlobal = `horus_global_reg_${uid}`;
+        if (localStorage.getItem(claveGlobal) !== "1") {
+          const globalRef = doc(db, "analitica_global", "resumen");
+          await setDoc(globalRef, {
+            total_usuarios_bot: increment(1),
+            ultima_activacion: horaTexto,
+            [`usuarios_registrados.${uid}`]: horaTexto
+          }, { merge: true });
+          localStorage.setItem(claveGlobal, "1");
+        }
+
+        // 2. Registro diario + actividad reciente (para "Activos Ahora")
+        const claveVistaDia = `horus_visto_${fechaHoy}_${uid}`;
         const yaContadoUsuarioHoy = localStorage.getItem(claveVistaDia) === "1";
 
         const docRef = doc(db, "analitica_diaria", fechaHoy);
         const payload = {
           fecha: fechaHoy,
           visitas_totales: increment(1),
-          ultima_actividad: `${fechaHoy} ${horaVzlaTexto()}`
+          ultima_actividad: horaTexto,
+          [`actividad_usuarios.${uid}`]: ahoraMs
         };
 
         if (!yaContadoUsuarioHoy) {
@@ -915,10 +960,12 @@
       window.__registrarEventoHorus = async function (tipo, detalle) {
         if (esAdminEnDispositivo()) return;
         const fechaHoy = obtenerFechaVzla(0);
+        const uid = obtenerIdUsuario();
         const docRef = doc(db, "analitica_diaria", fechaHoy);
         const payload = {
           fecha: fechaHoy,
-          ultima_actividad: `${fechaHoy} ${horaVzlaTexto()}`
+          ultima_actividad: `${fechaHoy} ${horaVzlaTexto()}`,
+          [`actividad_usuarios.${uid}`]: Date.now()
         };
 
         if (tipo === "tab" && detalle) {
@@ -1050,11 +1097,22 @@
         if (resumenFecha) resumenFecha.textContent = `Jornada VZLA: ${fechaHoy}`;
         actualizarEstadoBotonFiltro();
 
-        const snap = await getDoc(doc(db, "analitica_diaria", fechaHoy));
-        const d = snap.exists() ? snap.data() : {};
-        const clicsTab = d.clics_tab || {};
+        const [snapGlobal, snapDiario] = await Promise.all([
+          getDoc(doc(db, "analitica_global", "resumen")),
+          getDoc(doc(db, "analitica_diaria", fechaHoy))
+        ]);
 
+        const g = snapGlobal.exists() ? snapGlobal.data() : {};
+        const d = snapDiario.exists() ? snapDiario.data() : {};
+        const clicsTab = d.clics_tab || {};
+        const actividad = d.actividad_usuarios || {};
+
+        const limiteActivosMs = Date.now() - 15 * 60 * 1000;
+        const activosAhora = Object.values(actividad).filter(ts => Number(ts) >= limiteActivosMs).length;
+
+        document.getElementById("kpiTotalUsuariosBot").textContent = g.total_usuarios_bot || 0;
         document.getElementById("kpiUsuariosUnicos").textContent = d.usuarios_unicos || 0;
+        document.getElementById("kpiUsuariosActivos").textContent = activosAhora;
         document.getElementById("kpiVisitasTotales").textContent = d.visitas_totales || 0;
         document.getElementById("clicVistaPronostico").textContent = clicsTab.vistaPronostico || 0;
         document.getElementById("clicVistaAnalisis").textContent = clicsTab.vistaAnalisis || 0;
