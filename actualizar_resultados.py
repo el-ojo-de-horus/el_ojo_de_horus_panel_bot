@@ -24,7 +24,13 @@ db = firestore.client()
 
 VZLA_TZ = datetime.timezone(datetime.timedelta(hours=-4))
 COLECCION_RESULTADOS = "resultados_diarios"
-URL_LOTOVEN = "https://lotoven.com/animalitos/"
+
+# Fuente principal + 2 respaldos en orden de prioridad
+FUENTES_RESULTADOS = [
+    {"nombre": "LotoVen", "url": "https://lotoven.com/animalitos/"},
+    {"nombre": "TuAzar", "url": "https://resultados.tuazar.com/loteria/animalitos/resultados/"},
+    {"nombre": "LoteriaDeHoy", "url": "https://loteriadehoy.com/animalitos/resultados/"},
+]
 
 ANIMALITOS = {
     "0": "Delfín", "00": "Ballena", "1": "Carnero", "2": "Toro", "3": "Ciempiés",
@@ -77,7 +83,6 @@ HEADERS = {
     ),
     "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
     "Accept-Language": "es-VE,es;q=0.9,en;q=0.8",
-    "Referer": "https://lotoven.com/",
     "Connection": "keep-alive",
 }
 
@@ -88,13 +93,11 @@ RE_FECHA_LOTOVEN = re.compile(
 
 PATRON_HORA = r"(0?[89]:00\s*[Aa][Mm]|1[01]:00\s*[Aa][Mm]|12:00\s*[Pp][Mm]|0?[1-7]:00\s*[Pp][Mm])"
 
-# Formato A: <numero 00..36> <animal> <hora>
 RE_SORTEO_NUM_ANIMAL_HORA = re.compile(
     rf"(?<!\d)(00|[0-3]?\d)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ\s\-]{{2,25}}?)\s+{PATRON_HORA}\b",
     re.IGNORECASE,
 )
 
-# Formato B: <hora> <numero 00..36> <animal>
 RE_SORTEO_HORA_NUM_ANIMAL = re.compile(
     rf"\b{PATRON_HORA}\s+(00|[0-3]?\d)\s+([A-Za-zÁÉÍÓÚáéíóúÑñ\s\-]{{2,25}}?)(?=(?:\s+{PATRON_HORA}\b|\s+(?:00|[0-3]?\d)\s+[A-Za-zÁÉÍÓÚáéíóúÑñ]|$))",
     re.IGNORECASE,
@@ -207,48 +210,84 @@ def extraer_bloque_ruleta(texto_colapsado: str, marcadores_inicio: list[str], ma
     return ordenados, mejor_fecha, muestra_debug
 
 
+def consultar_fuente(nombre: str, url: str):
+    headers = dict(HEADERS)
+    headers["Referer"] = url
+    resp = requests.get(url, headers=headers, timeout=25)
+    print(f"[{nombre}] {url} -> HTTP {resp.status_code} ({len(resp.text)} bytes)")
+    resp.raise_for_status()
+
+    if not resp.text.strip():
+        return {}, {}, None, ""
+
+    soup = BeautifulSoup(resp.text, "html.parser")
+    for tag in soup(["script", "style", "noscript"]):
+        tag.decompose()
+    texto_plano = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
+
+    lotto_activo, fecha_la, _ = extraer_bloque_ruleta(
+        texto_plano,
+        ["Resultados Lotto Activo", "Lotto Activo"],
+        ["Resultados La Granjita", "La Granjita", "Resultados Lotto Activo 2", "Lotto Activo 2"],
+    )
+    la_granjita, fecha_lg, _ = extraer_bloque_ruleta(
+        texto_plano,
+        ["Resultados La Granjita", "La Granjita"],
+        ["Resultados Lotto Activo 2", "Lotto Activo 2", "Resultados Guacharo Activo", "Guacharo Activo"],
+    )
+
+    fecha_fuente = fecha_la or fecha_lg
+    return lotto_activo, la_granjita, fecha_fuente, texto_plano
+
+
+def fusionar_sorteos(destino: dict, nuevos: dict):
+    for hora, dato in (nuevos or {}).items():
+        if hora not in destino:
+            destino[hora] = dato
+
+
 def actualizar_resultados():
     fecha_hoy_vzla = fecha_vzla_str()
     lotto_activo = {}
     la_granjita = {}
     fecha_publicada = None
-    texto_plano = ""
+    ultima_muestra = ""
 
-    try:
-        resp = requests.get(URL_LOTOVEN, headers=HEADERS, timeout=25)
-        print(f"[LotoVen] {URL_LOTOVEN} -> HTTP {resp.status_code} ({len(resp.text)} bytes)")
-        resp.raise_for_status()
+    for fuente in FUENTES_RESULTADOS:
+        nombre = fuente["nombre"]
+        url = (fuente.get("url") or "").strip()
+        if not url:
+            continue
 
-        if resp.text.strip():
-            soup = BeautifulSoup(resp.text, "html.parser")
-            for tag in soup(["script", "style", "noscript"]):
-                tag.decompose()
-            texto_plano = re.sub(r"\s+", " ", soup.get_text(" ", strip=True))
+        try:
+            la_src, lg_src, fecha_src, texto_src = consultar_fuente(nombre, url)
+            if texto_src and not ultima_muestra:
+                ultima_muestra = texto_src[:350]
 
-            lotto_activo, fecha_la, muestra_la = extraer_bloque_ruleta(
-                texto_plano,
-                ["Resultados Lotto Activo", "Lotto Activo"],
-                ["Resultados La Granjita", "La Granjita", "Resultados Lotto Activo 2", "Lotto Activo 2"],
+            if fecha_src and not fecha_publicada:
+                fecha_publicada = fecha_src
+
+            fusionar_sorteos(lotto_activo, la_src)
+            fusionar_sorteos(la_granjita, lg_src)
+
+            print(
+                f"[{nombre}] Lotto Activo: {len(la_src)} | "
+                f"La Granjita: {len(lg_src)} | Fecha: {fecha_src or 'N/A'}"
             )
-            la_granjita, fecha_lg, muestra_lg = extraer_bloque_ruleta(
-                texto_plano,
-                ["Resultados La Granjita", "La Granjita"],
-                ["Resultados Lotto Activo 2", "Lotto Activo 2", "Resultados Guacharo Activo", "Guacharo Activo"],
-            )
-            fecha_publicada = fecha_la or fecha_lg
 
-            if not lotto_activo:
-                print(f"[Debug LottoActivo] Muestra texto: {muestra_la or texto_plano[:240]}")
-            if not la_granjita:
-                print(f"[Debug LaGranjita] Muestra texto: {muestra_lg or texto_plano[240:480]}")
-    except Exception as exc:
-        print(f"[LotoVen] Error consultando {URL_LOTOVEN}: {exc}")
+            if len(lotto_activo) == 12 and len(la_granjita) == 12:
+                break
+        except Exception as exc:
+            print(f"[{nombre}] Error consultando {url}: {exc}")
 
     if not lotto_activo and not la_granjita:
-        print("⚠️ No se extrajeron sorteos de Lotto Activo ni de La Granjita. No se guarda un documento vacío en Firestore.")
-        if texto_plano:
-            print(f"[Muestra general página]: {texto_plano[:350]}")
+        print("⚠️ No se extrajeron sorteos de Lotto Activo ni de La Granjita en ninguna fuente. No se guarda documento vacío.")
+        if ultima_muestra:
+            print(f"[Muestra general]: {ultima_muestra}")
         return
+
+    lotto_activo = {h: lotto_activo[h] for h in HORAS_SORTEO if h in lotto_activo}
+    la_granjita = {h: la_granjita[h] for h in HORAS_SORTEO if h in la_granjita}
 
     fecha_destino = fecha_publicada or fecha_hoy_vzla
     doc_ref = db.collection(COLECCION_RESULTADOS).document(fecha_destino)
@@ -261,7 +300,7 @@ def actualizar_resultados():
 
     doc_ref.set(payload, merge=True)
 
-    print(f"📅 Fecha reloj Venezuela: {fecha_hoy_vzla} | Fecha publicada LotoVen: {fecha_destino}")
+    print(f"📅 Fecha reloj Venezuela: {fecha_hoy_vzla} | Fecha publicada: {fecha_destino}")
     print(f"🎰 Lotto Activo extraídos: {len(lotto_activo)} -> {lotto_activo}")
     print(f"🐾 La Granjita extraídos: {len(la_granjita)} -> {la_granjita}")
 
