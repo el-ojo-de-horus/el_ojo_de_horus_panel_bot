@@ -706,8 +706,14 @@
       const app = initializeApp(firebaseConfig);
       const db = getFirestore(app);
 
-      let ultimaProyeccion = null;
-      let estadoSinDocumento = false;
+      let proyeccionHoy = null;
+      let proyeccionManana = null;
+      let cargoHoy = false;
+      let cargoManana = false;
+
+      function obtenerProyeccionActiva() {
+        return proyeccionManana || proyeccionHoy || null;
+      }
 
       function obtenerFechaVzla(offsetDias = 0) {
         const msBase = Date.now() + offsetDias * 24 * 60 * 60 * 1000;
@@ -728,12 +734,13 @@
         const contenedor = document.getElementById("contenedorPronosticoDinamico");
         if (!contenedor) return;
 
-        if (ultimaProyeccion && ultimaProyeccion.pronostico_html) {
-          contenedor.innerHTML = ultimaProyeccion.pronostico_html;
+        const activa = obtenerProyeccionActiva();
+        if (activa && activa.pronostico_html) {
+          contenedor.innerHTML = activa.pronostico_html;
           return;
         }
 
-        if (estadoSinDocumento) {
+        if (cargoHoy && cargoManana) {
           contenedor.innerHTML = `
             <div class="proyeccion-header">
               <div>
@@ -757,8 +764,9 @@
         const contenedor = document.getElementById("contenidoCintaDinamico");
         if (!contenedor) return;
 
-        if (ultimaProyeccion && ultimaProyeccion.analisis_tecnico_html) {
-          contenedor.innerHTML = ultimaProyeccion.analisis_tecnico_html;
+        const activa = obtenerProyeccionActiva();
+        if (activa && activa.analisis_tecnico_html) {
+          contenedor.innerHTML = activa.analisis_tecnico_html;
           return;
         }
 
@@ -772,8 +780,9 @@
         const contenedor = document.getElementById("contenedorDatoAuditor");
         if (!contenedor) return;
 
-        if (ultimaProyeccion && ultimaProyeccion.dato_auditor_html) {
-          contenedor.innerHTML = ultimaProyeccion.dato_auditor_html;
+        const activa = obtenerProyeccionActiva();
+        if (activa && activa.dato_auditor_html) {
+          contenedor.innerHTML = activa.dato_auditor_html;
           return;
         }
 
@@ -791,22 +800,27 @@
         if (targetId === "vistaDato") renderizarDato();
       };
 
+      const fechaHoyVzla = obtenerFechaVzla(0);
       const fechaMananaVzla = obtenerFechaVzla(1);
 
-      onSnapshot(doc(db, "proyecciones", fechaMananaVzla), (snap) => {
-        if (snap.exists()) {
-          ultimaProyeccion = snap.data();
-          estadoSinDocumento = false;
-        } else {
-          ultimaProyeccion = null;
-          estadoSinDocumento = true;
-        }
-
+      onSnapshot(doc(db, "proyecciones", fechaHoyVzla), (snap) => {
+        proyeccionHoy = snap.exists() ? snap.data() : null;
+        cargoHoy = true;
         if (window.__vistaActualHorus) {
           window.__pintarVistaHorus(window.__vistaActualHorus);
         }
       }, (err) => {
-        console.warn("Error leyendo proyecciones:", err.message);
+        console.warn("Error leyendo proyección de hoy:", err.message);
+      });
+
+      onSnapshot(doc(db, "proyecciones", fechaMananaVzla), (snap) => {
+        proyeccionManana = snap.exists() ? snap.data() : null;
+        cargoManana = true;
+        if (window.__vistaActualHorus) {
+          window.__pintarVistaHorus(window.__vistaActualHorus);
+        }
+      }, (err) => {
+        console.warn("Error leyendo proyección de mañana:", err.message);
       });
     } catch (err) {
       console.warn("Firestore no disponible en este entorno:", err.message);
