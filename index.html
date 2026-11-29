@@ -269,7 +269,7 @@
       text-align: center;
     }
 
-    /* MODAL DE PLANES V.I.P */
+    /* MODAL PLANES V.I.P */
     .modal-vip-overlay {
       display: none;
       position: fixed;
@@ -709,7 +709,7 @@
       let ultimaProyeccion = null;
       let estadoSinDocumento = false;
 
-      function obtenerFechaPartesVzla(offsetDias = 0) {
+      function obtenerFechaVzla(offsetDias = 0) {
         const msBase = Date.now() + offsetDias * 24 * 60 * 60 * 1000;
         const partes = new Intl.DateTimeFormat("en-CA", {
           timeZone: "America/Caracas",
@@ -791,7 +791,7 @@
         if (targetId === "vistaDato") renderizarDato();
       };
 
-      const fechaMananaVzla = obtenerFechaPartesVzla(1);
+      const fechaMananaVzla = obtenerFechaVzla(1);
 
       onSnapshot(doc(db, "proyecciones", fechaMananaVzla), (snap) => {
         if (snap.exists()) {
