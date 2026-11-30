@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>El Ojo De Horus — Panel del Bot</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="//libtl.com/sdk.js" data-zone="12369652" data-sdk="show_12369652"></script>
   <script src="https://cdn.tailwindcss.com"></script>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700;800;900&display=swap" rel="stylesheet">
   <style>
@@ -683,7 +684,7 @@
       </div>
     </section>
 
-    <!-- SECCIÓN 4: MÁS INFORMACIÓN -->
+    <!-- SECCIÓN 4: MÁS INFORMACIÓN (SIN ANUNCIOS) -->
     <section id="vistaInfo" class="vista-seccion">
       <div class="seccion-vip-banner">
         <h2 class="vip-titulo-principal">🌟 ¡ÚNETE A LA FAMILIA DE GANADORES! 🌟</h2>
@@ -853,7 +854,7 @@
 
   </div>
 
-  <!-- CONTROL INDEPENDIENTE DE VIDEO INTRO (1 VEZ AL DÍA), NAVEGACIÓN Y MODAL -->
+  <!-- CONTROL INDEPENDIENTE DE VIDEO INTRO (1 VEZ AL DÍA), IN-APP INTERSTITIAL EN 3 BOTONES, NAVEGACIÓN Y MODAL -->
   <script>
     (function () {
       function fechaHoyCaracas() {
@@ -928,6 +929,31 @@
         }
       }
 
+      const VISTAS_CON_ANUNCIO = new Set(["vistaPronostico", "vistaAnalisis", "vistaDato"]);
+      let inAppInicializado = false;
+
+      function activarInAppTresBotones(targetId) {
+        if (!VISTAS_CON_ANUNCIO.has(targetId) || inAppInicializado) return;
+        if (typeof window.show_12369652 === "function") {
+          inAppInicializado = true;
+          try {
+            const resultado = window.show_12369652({
+              type: "inApp",
+              inAppSettings: {
+                frequency: 2,
+                capping: 0.1,
+                interval: 30,
+                timeout: 5,
+                everyPage: false
+              }
+            });
+            if (resultado && typeof resultado.then === "function") {
+              resultado.catch(() => {});
+            }
+          } catch (_) {}
+        }
+      }
+
       const bienvenidaBox = document.getElementById("vistaBienvenida");
       const botonesTab = document.querySelectorAll(".btn-tab");
       const vistas = document.querySelectorAll(".vista-seccion");
@@ -953,6 +979,8 @@
         if (typeof window.__pintarVistaHorus === "function") {
           window.__pintarVistaHorus(targetId);
         }
+
+        activarInAppTresBotones(targetId);
       };
 
       botonesTab.forEach(btn => {
