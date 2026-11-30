@@ -25,10 +25,9 @@ db = firestore.client()
 VZLA_TZ = datetime.timezone(datetime.timedelta(hours=-4))
 COLECCION_RESULTADOS = "resultados_diarios"
 
-# Fuente principal + 2 respaldos en orden de prioridad
+# Fuente principal + respaldo en orden de prioridad (sin TuAzar)
 FUENTES_RESULTADOS = [
     {"nombre": "LotoVen", "url": "https://lotoven.com/animalitos/"},
-    {"nombre": "TuAzar", "url": "https://resultados.tuazar.com/loteria/animalitos/resultados/"},
     {"nombre": "LoteriaDeHoy", "url": "https://loteriadehoy.com/animalitos/resultados/"},
 ]
 
@@ -129,10 +128,8 @@ def fecha_vzla_str() -> str:
 
 def hora_ya_ocurrio(hora_norm: str, fecha_destino: str) -> bool:
     hoy_str = fecha_vzla_str()
-    # Si la fecha del documento es anterior a hoy, todas las horas ya ocurrieron
     if fecha_destino < hoy_str:
         return True
-    # Si es de una fecha futura, ninguna hora ha ocurrido aún
     if fecha_destino > hoy_str:
         return False
 
@@ -298,6 +295,8 @@ def actualizar_resultados():
     la_granjita_raw = {}
     fecha_publicada = None
     ultima_muestra = ""
+    fuentes_usadas_la = []
+    fuentes_usadas_lg = []
 
     for fuente in FUENTES_RESULTADOS:
         nombre = fuente["nombre"]
@@ -310,21 +309,32 @@ def actualizar_resultados():
             if texto_src and not ultima_muestra:
                 ultima_muestra = texto_src[:350]
 
-            if fecha_src and not fecha_publicada:
-                fecha_publicada = fecha_src
-
-            # Guardamos primero lo extraído y filtramos por hora al consolidar con la fecha destino
-            for h, d in la_src.items():
-                if h not in lotto_activo_raw:
-                    lotto_activo_raw[h] = d
-            for h, d in lg_src.items():
-                if h not in la_granjita_raw:
-                    la_granjita_raw[h] = d
-
             print(
                 f"[{nombre}] Lotto Activo: {len(la_src)} | "
                 f"La Granjita: {len(lg_src)} | Fecha: {fecha_src or 'N/A'}"
             )
+
+            # Si una fuente secundaria trae fecha distinta a la ya validada, se descarta
+            if fecha_publicada and fecha_src and fecha_src != fecha_publicada:
+                print(f"[{nombre}] ⚠️ Fecha ({fecha_src}) distinta a {fecha_publicada}. Se omite mezcla.")
+                continue
+
+            if fecha_src and not fecha_publicada:
+                fecha_publicada = fecha_src
+
+            antes_la = len(lotto_activo_raw)
+            for h, d in la_src.items():
+                if h not in lotto_activo_raw:
+                    lotto_activo_raw[h] = d
+            if len(lotto_activo_raw) > antes_la:
+                fuentes_usadas_la.append(nombre)
+
+            antes_lg = len(la_granjita_raw)
+            for h, d in lg_src.items():
+                if h not in la_granjita_raw:
+                    la_granjita_raw[h] = d
+            if len(la_granjita_raw) > antes_lg:
+                fuentes_usadas_lg.append(nombre)
 
             if len(lotto_activo_raw) == 12 and len(la_granjita_raw) == 12:
                 break
@@ -362,8 +372,8 @@ def actualizar_resultados():
     doc_ref.set(payload, merge=True)
 
     print(f"📅 Fecha reloj Venezuela: {fecha_hoy_vzla} | Fecha publicada: {fecha_destino}")
-    print(f"🎰 Lotto Activo extraídos: {len(lotto_activo)} -> {lotto_activo}")
-    print(f"🐾 La Granjita extraídos: {len(la_granjita)} -> {la_granjita}")
+    print(f"🎰 Lotto Activo extraídos ({', '.join(fuentes_usadas_la)}): {len(lotto_activo)} -> {lotto_activo}")
+    print(f"🐾 La Granjita extraídos ({', '.join(fuentes_usadas_lg)}): {len(la_granjita)} -> {la_granjita}")
 
 
 if __name__ == "__main__":
