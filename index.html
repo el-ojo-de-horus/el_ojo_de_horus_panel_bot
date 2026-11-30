@@ -874,8 +874,13 @@
       const btnSaltarIntro = document.getElementById("btnSaltarIntro");
       const btnSonidoIntro = document.getElementById("btnSonidoIntro");
       const claveIntroHoy = `horus_intro_visto_${fechaHoyCaracas()}`;
+      let timerSeguridadIntro = null;
 
       function cerrarIntroVideo() {
+        if (timerSeguridadIntro) {
+          clearTimeout(timerSeguridadIntro);
+          timerSeguridadIntro = null;
+        }
         if (videoIntro) {
           try {
             videoIntro.pause();
@@ -892,6 +897,8 @@
         overlayIntro.classList.add("activo");
         localStorage.setItem(claveIntroHoy, "1");
 
+        timerSeguridadIntro = setTimeout(cerrarIntroVideo, 9000);
+
         const promesaPlay = videoIntro.play();
         if (promesaPlay && typeof promesaPlay.catch === "function") {
           promesaPlay.catch(() => {
@@ -901,6 +908,13 @@
 
         videoIntro.addEventListener("ended", cerrarIntroVideo);
         videoIntro.addEventListener("error", cerrarIntroVideo);
+        videoIntro.addEventListener("stalled", () => {
+          setTimeout(() => {
+            if (overlayIntro.classList.contains("activo") && videoIntro.readyState < 2) {
+              cerrarIntroVideo();
+            }
+          }, 2500);
+        });
 
         if (btnSaltarIntro) {
           btnSaltarIntro.addEventListener("click", cerrarIntroVideo);
