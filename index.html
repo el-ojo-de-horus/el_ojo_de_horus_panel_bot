@@ -98,7 +98,7 @@
       background: rgba(30, 41, 59, 0.9);
       border: 1px solid #334155;
       border-radius: 16px;
-      padding: 36px 20px;
+      padding: 32px 20px;
       text-align: center;
       color: #f8fafc;
       box-shadow: 0 10px 25px rgba(0, 0, 0, 0.45);
@@ -126,6 +126,56 @@
       font-size: 15px;
       line-height: 1.55;
       color: #cbd5e1;
+    }
+
+    .zona-aviso-superior {
+      margin: 14px auto 0 auto;
+      max-width: 440px;
+      text-align: center;
+    }
+    .btn-aviso-proyeccion {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      width: 100%;
+      background: rgba(15, 23, 42, 0.92);
+      color: #fde047;
+      border: 1.5px solid rgba(250, 204, 21, 0.65);
+      border-radius: 12px;
+      padding: 11px 16px;
+      font-size: 13.5px;
+      font-weight: 800;
+      cursor: pointer;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.45);
+      transition: all 0.2s ease;
+    }
+    .btn-aviso-proyeccion:hover {
+      background: #facc15;
+      color: #0f172a;
+    }
+    .estado-aviso-texto {
+      margin: 6px 0 0 0;
+      font-size: 12px;
+      color: #e2e8f0;
+      min-height: 16px;
+    }
+
+    .caja-gratis-anuncios {
+      margin: 14px auto 0 auto;
+      max-width: 440px;
+      background: rgba(15, 23, 42, 0.9);
+      border: 1px solid #334155;
+      border-radius: 14px;
+      padding: 12px 14px;
+      text-align: center;
+      color: #cbd5e1;
+      font-size: 12.5px;
+      line-height: 1.45;
+      box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4);
+    }
+    .caja-gratis-anuncios strong {
+      color: #fde047;
     }
 
     /* CONTROL DE VISIBILIDAD DE SECCIONES */
@@ -610,18 +660,33 @@
 
   <div class="contenedor-bot">
 
-    <!-- PANTALLA INICIAL CON TU LOGO -->
-    <section id="vistaBienvenida" class="bienvenida-box">
-      <img
-        src="img/logo.jpg"
-        alt="Logo El Ojo De Horus"
-        class="bienvenida-logo"
-        onerror="this.onerror=null;this.src='img/0.png';"
-      />
-      <h1 class="bienvenida-titulo" id="tituloBienvenidaSecreto">👑 El Ojo De Horus 🔥</h1>
-      <p class="bienvenida-texto">
-        Selecciona una opción en el panel inferior para consultar los datos disponibles.
-      </p>
+    <!-- PANTALLA INICIAL CON TU LOGO + RECUADROS SOLICITADOS -->
+    <section id="vistaBienvenida">
+      <div class="bienvenida-box">
+        <img
+          src="img/logo.jpg"
+          alt="Logo El Ojo De Horus"
+          class="bienvenida-logo"
+          onerror="this.onerror=null;this.src='img/0.png';"
+        />
+        <h1 class="bienvenida-titulo" id="tituloBienvenidaSecreto">👑 El Ojo De Horus 🔥</h1>
+        <p class="bienvenida-texto">
+          Selecciona una opción en el panel inferior para consultar los datos disponibles.
+        </p>
+      </div>
+
+      <!-- PRIMER RECUADRO: BOTÓN DE AVISO DE PROYECCIÓN -->
+      <div class="zona-aviso-superior">
+        <button type="button" id="btnAvisarProyeccion" class="btn-aviso-proyeccion">
+          🔔 Avisarme cuando esté la proyección lista
+        </button>
+        <p id="estadoAvisoProyeccion" class="estado-aviso-texto"></p>
+      </div>
+
+      <!-- SEGUNDO RECUADRO: APP GRATUITA CON ANUNCIOS -->
+      <div class="caja-gratis-anuncios">
+        🆓 <strong>App gratuita con anuncios:</strong> el acceso a las consultas de esta app es <strong>gratis</strong> y se mantiene mediante <strong>anuncios</strong> en las secciones principales.
+      </div>
     </section>
 
     <!-- SECCIÓN 1: PRONÓSTICO -->
@@ -687,22 +752,22 @@
     <!-- SECCIÓN 4: MÁS INFORMACIÓN (SIN ANUNCIOS) -->
     <section id="vistaInfo" class="vista-seccion">
       <div class="seccion-vip-banner">
-        <h2 class="vip-titulo-principal">🌟 ¡ÚNETE A LA FAMILIA DE GANADORES! 🌟</h2>
+        <h2 class="vip-titulo-principal">🌟 PLANES V.I.P — EL OJO DE HORUS 🌟</h2>
         <p class="vip-subtitulo">
-          Maximiza tus oportunidades con nuestros planes exclusivos o haz alianzas comerciales.
+          Pronósticos diarios, tripletas y datos filtrados con <strong>4 días gratis</strong> para nuevos afiliados.
         </p>
 
         <div class="vip-card-destacada">
           <div class="vip-diamante-circulo">💎</div>
-          <h3 class="vip-card-titulo">Hazte VIP</h3>
+          <h3 class="vip-card-titulo">Conoce los Planes Disponibles</h3>
           <p class="vip-card-desc">
-            Acceso a pronósticos exclusivos y jugadas de alta probabilidad.
+            Revisa horarios, cobertura por lotería, beneficios y activa tu afiliación paso a paso.
           </p>
           <button type="button" class="btn-ver-planes" id="btnAbrirPlanes">Ver Planes</button>
         </div>
 
         <p class="disclaimer-tecnico">
-          <strong>Aviso Técnico:</strong> Nuestras proyecciones se basan exclusivamente en análisis estadístico, lectura de cinta y modelos de probabilidad. Brindamos asesoría técnica informativa; los resultados pasados no garantizan aciertos futuros.
+          <strong>Aviso Técnico:</strong> Proyecciones basadas en análisis estadístico, lectura de cinta y modelos de tendencia con fines informativos. Los resultados pasados no garantizan resultados futuros.
         </p>
       </div>
     </section>
@@ -711,71 +776,71 @@
     <div id="modalPlanesVip" class="modal-vip-overlay" role="dialog" aria-modal="true" aria-labelledby="tituloModalVip">
       <div class="modal-vip-contenedor">
         <div class="modal-vip-header">
-          <h3 id="tituloModalVip" class="modal-vip-titulo">⭐ PLANES V.I.P ⭐</h3>
+          <h3 id="tituloModalVip" class="modal-vip-titulo">⭐ PLANES V.I.P DISPONIBLES ⭐</h3>
           <button type="button" class="btn-cerrar-modal" id="btnCerrarPlanes" aria-label="Cerrar planes">✕</button>
         </div>
 
         <div class="plan-item-card">
-          <h4 class="plan-nombre">PLAN BÁSICO</h4>
+          <h4 class="plan-nombre">🟢 PLAN BÁSICO</h4>
           <div class="plan-duracion">DURACIÓN: 15 DÍAS</div>
           <div class="plan-precio">1.500 <span>Bolívares</span></div>
           <ul class="plan-lista">
-            <li>✅ 5 Pronósticos diarios (3 mañana / 2 tarde).</li>
-            <li>✅ 1 Jugada diaria de alta probabilidad.</li>
-            <li>🎁 <strong>4 días gratis para nuevos afiliados.</strong></li>
+            <li>✅ 5 pronósticos diarios: 3 (9:00 AM – 2:00 PM) y 2 (3:00 PM – 7:00 PM).</li>
+            <li>✅ 1 jugada diaria destacada.</li>
+            <li>🎁 <strong>Primeros 4 días GRATIS para nuevos afiliados.</strong></li>
           </ul>
           <a
             class="btn-wa-plan"
-            href="https://wa.me/584220250437?text=quiero%20activar%20el%20plan%20B%C3%A1sico"
+            href="https://wa.me/584220250437?text=Hola%2C%20quiero%20afiliarme%20al%20Plan%20B%C3%A1sico%20(15%20d%C3%ADas)"
             target="_blank"
             rel="noopener noreferrer"
           >
-            💬 Pagar por WhatsApp
+            💬 Solicitar Plan Básico por WhatsApp
           </a>
         </div>
 
         <div class="plan-item-card">
-          <h4 class="plan-nombre">PLAN ESPECIAL TRIPLETAS</h4>
+          <h4 class="plan-nombre">⭐ PLAN ESPECIAL TRIPLETAS</h4>
           <div class="plan-duracion">DURACIÓN: 15 DÍAS</div>
           <div class="plan-precio">1.000 <span>Bolívares</span></div>
           <ul class="plan-lista">
-            <li>✅ 3 Pronósticos diarios de alta tendencia.</li>
-            <li>✅ Cobertura: Lotto Activo, Lotto Rey y La Granjita.</li>
-            <li>🎁 <strong>4 días gratis para nuevos afiliados.</strong></li>
+            <li>✅ 3 pronósticos en tendencia: Lotto Activo, Lotto Rey y La Granjita.</li>
+            <li>✅ Seguimiento directo de jugadas en tendencia.</li>
+            <li>🎁 <strong>Primeros 4 días GRATIS para nuevos afiliados.</strong></li>
           </ul>
           <a
             class="btn-wa-plan"
-            href="https://wa.me/584220250437?text=quiero%20activar%20el%20plan%20Especial%20Tripletas"
+            href="https://wa.me/584220250437?text=Hola%2C%20quiero%20afiliarme%20al%20Plan%20Especial%20Tripletas%20(15%20d%C3%ADas)"
             target="_blank"
             rel="noopener noreferrer"
           >
-            💬 Pagar por WhatsApp
+            💬 Solicitar Tripletas por WhatsApp
           </a>
         </div>
 
         <div class="plan-item-card premium">
-          <h4 class="plan-nombre">👑 PLAN PREMIUM V.I.P 👑</h4>
+          <h4 class="plan-nombre">😎 PLAN PREMIUM V.I.P</h4>
           <div class="plan-duracion">DURACIÓN: 30 DÍAS</div>
-          <div class="plan-precio">3.000 <span>Bolívares</span></div>
+          <div class="plan-precio">2.500 <span>Bolívares</span></div>
           <ul class="plan-lista">
-            <li>✅ 5 Pronósticos diarios + Datos filtrados exclusivos.</li>
-            <li>✅ Incluye 3 Tripletas diarias (Activo, Rey, Granjita).</li>
-            <li>✅ Descuentos en renovaciones y regalos sorpresa.</li>
-            <li>✅ Soporte personalizado directo.</li>
-            <li>🎁 <strong>4 días gratis para nuevos afiliados.</strong></li>
+            <li>✅ 5 pronósticos diarios (3 mañana / 2 tarde) + datos filtrados y exclusivos.</li>
+            <li>✅ 3 pronósticos en tendencia (Lotto Activo, Lotto Rey y La Granjita).</li>
+            <li>✅ Descuentos en renovaciones, regalos sorpresa y soporte personalizado.</li>
+            <li>🎁 <strong>Primeros 4 días GRATIS para nuevos afiliados.</strong></li>
           </ul>
           <a
             class="btn-wa-plan"
-            href="https://wa.me/584220250437?text=quiero%20activar%20el%20plan%20Premium%20V.I.P"
+            href="https://wa.me/584220250437?text=Hola%2C%20quiero%20afiliarme%20al%20Plan%20Premium%20V.I.P%20(30%20d%C3%ADas)"
             target="_blank"
             rel="noopener noreferrer"
           >
-            💬 Pagar por WhatsApp
+            💬 Solicitar Plan Premium por WhatsApp
           </a>
         </div>
 
         <p class="modal-vip-nota">
-          Nota: Promedio de 3 a 4 días de aciertos de lunes a viernes. Los fines de semana son de alta volatilidad (1 o 0 aciertos).
+          <strong>Cómo afiliarte:</strong> 1) Elige tu plan → 2) Escríbenos por los datos de pago → 3) Envía comprobante y teléfono → 4) Activa tu acceso.<br />
+          Frecuencia habitual de aciertos: 3 a 4 días de lunes a viernes; 1 o 0 los fines de semana.
         </p>
       </div>
     </div>
@@ -1158,6 +1223,50 @@
 
         await setDoc(docRef, payload, { merge: true }).catch(() => {});
       };
+
+      // ─── BOTÓN DE AVISO POR CHAT DEL BOT ───
+      const btnAvisarProyeccion = document.getElementById("btnAvisarProyeccion");
+      const estadoAviso = document.getElementById("estadoAvisoProyeccion");
+
+      if (btnAvisarProyeccion) {
+        btnAvisarProyeccion.addEventListener("click", async () => {
+          const fechaHoy = obtenerFechaVzla(0);
+          const uid = obtenerIdUsuario();
+          const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user || null;
+
+          try {
+            await setDoc(doc(db, "avisos_proyeccion", fechaHoy), {
+              fecha: fechaHoy,
+              actualizado: `${fechaHoy} ${horaVzlaTexto()}`,
+              [`suscriptores.${uid}`]: {
+                uid,
+                telegram_id: tgUser?.id || null,
+                username: tgUser?.username || null,
+                activo: true,
+                marcado_en: horaVzlaTexto()
+              }
+            }, { merge: true });
+
+            if (window.Telegram?.WebApp?.sendData) {
+              try {
+                window.Telegram.WebApp.sendData(JSON.stringify({
+                  evento: "activar_aviso_proyeccion",
+                  fecha: fechaHoy,
+                  uid
+                }));
+              } catch (_) {}
+            }
+
+            if (estadoAviso) {
+              estadoAviso.textContent = "✅ Listo: el bot te avisará cuando la proyección esté lista.";
+            }
+          } catch (_) {
+            if (estadoAviso) {
+              estadoAviso.textContent = "⚠️ No se pudo guardar el aviso. Intenta de nuevo.";
+            }
+          }
+        });
+      }
 
       function obtenerProyeccionActiva() {
         return proyeccionManana || proyeccionHoy || null;
