@@ -139,9 +139,9 @@
       justify-content: center;
       gap: 8px;
       width: 100%;
-      background: rgba(15, 23, 42, 0.92);
-      color: #fde047;
-      border: 1.5px solid rgba(250, 204, 21, 0.65);
+      background: #facc15;
+      color: #0f172a;
+      border: 1.5px solid #eab308;
       border-radius: 12px;
       padding: 11px 16px;
       font-size: 13.5px;
@@ -151,8 +151,13 @@
       transition: all 0.2s ease;
     }
     .btn-aviso-proyeccion:hover {
-      background: #facc15;
-      color: #0f172a;
+      filter: brightness(1.05);
+    }
+    .btn-aviso-proyeccion.activo {
+      background: #16a34a;
+      color: #ffffff;
+      border-color: #22c55e;
+      box-shadow: 0 8px 20px rgba(22, 163, 74, 0.35);
     }
     .estado-aviso-texto {
       margin: 6px 0 0 0;
@@ -1224,15 +1229,52 @@
         await setDoc(docRef, payload, { merge: true }).catch(() => {});
       };
 
-      // ─── BOTÓN DE AVISO POR CHAT DEL BOT ───
+      // ─── BOTÓN DE AVISO POR CHAT DEL BOT (TOGGLE PERSISTENTE) ───
       const btnAvisarProyeccion = document.getElementById("btnAvisarProyeccion");
       const estadoAviso = document.getElementById("estadoAvisoProyeccion");
+
+      function obtenerClaveAvisoLocal(fecha, uid) {
+        return `horus_aviso_activo_${fecha}_${uid}`;
+      }
+
+      function pintarEstadoAviso(activo, mensajePersonalizado = "") {
+        if (!btnAvisarProyeccion) return;
+
+        if (activo) {
+          btnAvisarProyeccion.classList.add("activo");
+          btnAvisarProyeccion.textContent = "✅ Aviso activado (toca para desactivar)";
+          if (estadoAviso) {
+            estadoAviso.textContent = mensajePersonalizado || "✅ Listo: el bot te avisará cuando la proyección esté lista.";
+          }
+        } else {
+          btnAvisarProyeccion.classList.remove("activo");
+          btnAvisarProyeccion.textContent = "🔔 Avisarme cuando esté la proyección lista";
+          if (estadoAviso) {
+            estadoAviso.textContent = mensajePersonalizado || "🔕 Aviso desactivado. El bot no te enviará alerta.";
+          }
+        }
+      }
+
+      function inicializarEstadoAvisoLocal() {
+        const fechaHoy = obtenerFechaVzla(0);
+        const uid = obtenerIdUsuario();
+        const guardado = localStorage.getItem(obtenerClaveAvisoLocal(fechaHoy, uid));
+        if (guardado === "1") {
+          pintarEstadoAviso(true);
+        } else if (guardado === "0") {
+          pintarEstadoAviso(false, "");
+        }
+      }
+
+      inicializarEstadoAvisoLocal();
 
       if (btnAvisarProyeccion) {
         btnAvisarProyeccion.addEventListener("click", async () => {
           const fechaHoy = obtenerFechaVzla(0);
           const uid = obtenerIdUsuario();
           const tgUser = window.Telegram?.WebApp?.initDataUnsafe?.user || null;
+          const claveLocal = obtenerClaveAvisoLocal(fechaHoy, uid);
+          const nuevoEstadoActivo = !btnAvisarProyeccion.classList.contains("activo");
 
           try {
             await setDoc(doc(db, "avisos_proyeccion", fechaHoy), {
@@ -1242,27 +1284,28 @@
                 uid,
                 telegram_id: tgUser?.id || null,
                 username: tgUser?.username || null,
-                activo: true,
-                marcado_en: horaVzlaTexto()
+                activo: nuevoEstadoActivo,
+                notificado: nuevoEstadoActivo ? false : true,
+                actualizado_en: horaVzlaTexto()
               }
             }, { merge: true });
+
+            localStorage.setItem(claveLocal, nuevoEstadoActivo ? "1" : "0");
+            pintarEstadoAviso(nuevoEstadoActivo);
 
             if (window.Telegram?.WebApp?.sendData) {
               try {
                 window.Telegram.WebApp.sendData(JSON.stringify({
-                  evento: "activar_aviso_proyeccion",
+                  evento: nuevoEstadoActivo ? "activar_aviso_proyeccion" : "desactivar_aviso_proyeccion",
                   fecha: fechaHoy,
-                  uid
+                  uid,
+                  activo: nuevoEstadoActivo
                 }));
               } catch (_) {}
             }
-
-            if (estadoAviso) {
-              estadoAviso.textContent = "✅ Listo: el bot te avisará cuando la proyección esté lista.";
-            }
           } catch (_) {
             if (estadoAviso) {
-              estadoAviso.textContent = "⚠️ No se pudo guardar el aviso. Intenta de nuevo.";
+              estadoAviso.textContent = "⚠️ No se pudo actualizar el aviso. Intenta de nuevo.";
             }
           }
         });
