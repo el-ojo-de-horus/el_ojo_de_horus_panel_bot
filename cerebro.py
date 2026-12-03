@@ -370,7 +370,6 @@ def evaluar_y_aprender_jornada(hoy: datetime.date, data_hoy: dict, pesos: dict) 
     ]
     top5_acertados = [n for n in top5_nums if n in salidos_hoy]
 
-    # Ajuste gradual (±5%) según aciertos reales
     nuevos_pesos = dict(pesos)
     mapeo_pilares = {
         "Deuda_Historica": "deuda_historica",
@@ -751,23 +750,23 @@ def generar_proyeccion():
     doc_hoy = db.collection(COLECCION_RESULTADOS).document(hoy_str).get()
     data_hoy = doc_hoy.to_dict() if doc_hoy.exists else {}
 
+    completa, faltantes = jornada_esta_completa(data_hoy)
+    if not completa:
+        print(f"⏳ Jornada {hoy_str} incompleta. No se evalúa ni se genera proyección todavía.")
+        for op, horas_f in faltantes.items():
+            if horas_f:
+                print(f"   - {op}: faltan {', '.join(horas_f)}")
+        return
+
     pesos = cargar_pesos_actuales()
     pesos = evaluar_y_aprender_jornada(hoy, data_hoy, pesos)
 
     mins_actuales = ahora.hour * 60 + ahora.minute
     if mins_actuales < HORA_CIERRE_MINUTOS:
         print(
-            f"⏳ Aún no es la hora de cierre nocturno en Venezuela ({ahora.strftime('%I:%M %p')}). "
-            f"La proyección de {manana_str} se genera a partir de las 08:00 PM."
+            f"⏳ Jornada {hoy_str} completa, pero aún no es la hora de cierre nocturno en Venezuela "
+            f"({ahora.strftime('%I:%M %p')}). La proyección de {manana_str} se genera a partir de las 08:00 PM."
         )
-        return
-
-    completa, faltantes = jornada_esta_completa(data_hoy)
-    if not completa:
-        print(f"⏳ Jornada {hoy_str} aún incompleta. No se genera proyección todavía.")
-        for op, horas_f in faltantes.items():
-            if horas_f:
-                print(f"   - {op}: faltan {', '.join(horas_f)}")
         return
 
     vertice, bases = calcular_piramide(manana)
