@@ -21,6 +21,9 @@ db = firestore.client()
 VZLA_TZ = datetime.timezone(datetime.timedelta(hours=-4))
 COLECCION_RESULTADOS = "resultados_diarios"
 COLECCION_PROYECCIONES = "proyecciones"
+COLECCION_EVALUACIONES = "evaluaciones_cerebro"
+COLECCION_CONFIG = "cerebro_config"
+DOC_PESOS = "pesos"
 CARPETA_IMG = "img"
 HORA_CIERRE_MINUTOS = 20 * 60  # 08:00 PM hora de Venezuela
 
@@ -41,7 +44,6 @@ MESES_ES = {
     9: "septiembre", 10: "octubre", 11: "noviembre", 12: "diciembre"
 }
 
-# ─── TABLAS ───
 ANIMALITOS = {
     "0": "Delfín", "00": "Ballena", "1": "Carnero", "2": "Toro", "3": "Ciempiés",
     "4": "Alacrán", "5": "León", "6": "Rana", "7": "Perico", "8": "Ratón",
@@ -114,13 +116,39 @@ ORDEN_CLAVES_ANIMALITOS = [
     "31", "32", "33", "34", "35", "36", "0", "00"
 ]
 
+PESOS_INICIALES = {
+    "deuda_historica": 1.0,
+    "vertice_simetria": 1.0,
+    "triangulacion_vip": 1.0,
+    "mecanica_ruptura": 1.0,
+    "espejo_acuario": 1.0,
+    "top5_vertice": 3.5,
+    "top5_bases": 2.5,
+    "top5_opuesto": 2.0,
+    "top5_triangulacion": 3.5,
+    "top5_jale_base": 3.2,
+    "penal_term_hoy": 0.45,
+    "penal_historico_7d": 0.60,
+}
+
+LIMITES_PESOS = {
+    "deuda_historica": (0.65, 1.45),
+    "vertice_simetria": (0.65, 1.45),
+    "triangulacion_vip": (0.65, 1.45),
+    "mecanica_ruptura": (0.65, 1.45),
+    "espejo_acuario": (0.65, 1.45),
+    "top5_vertice": (1.5, 6.0),
+    "top5_bases": (1.0, 4.5),
+    "top5_opuesto": (1.0, 4.5),
+    "top5_triangulacion": (1.5, 6.0),
+    "top5_jale_base": (1.5, 5.5),
+    "penal_term_hoy": (0.15, 1.20),
+    "penal_historico_7d": (0.20, 1.40),
+}
+
 
 def ahora_vzla() -> datetime.datetime:
     return datetime.datetime.now(VZLA_TZ)
-
-
-def fecha_vzla() -> datetime.date:
-    return ahora_vzla().date()
 
 
 def formatear_fecha_es(fecha: datetime.date) -> dict:
@@ -275,6 +303,118 @@ def obtener_historico_reciente(fecha_base: datetime.date, dias: int = 7) -> Coun
     return apariciones
 
 
+def extraer_numeros_sorteo(bloque: dict) -> list[str]:
+    nums = []
+    if isinstance(bloque, dict):
+        for hora in HORAS_ORDENADAS:
+            entry = bloque.get(hora)
+            if isinstance(entry, dict) and entry.get("numero") is not None:
+                clave = normalizar_clave_animal(entry["numero"])
+                if clave in ANIMALITOS:
+                    nums.append(clave)
+    return nums
+
+
+def cargar_pesos_actuales() -> dict:
+    doc_ref = db.collection(COLECCION_CONFIG).document(DOC_PESOS)
+    snap = doc_ref.get()
+    pesos = dict(PESOS_INICIALES)
+    if snap.exists:
+        data = snap.to_dict() or {}
+        actuales = data.get("valores", {})
+        if isinstance(actuales, dict):
+            for k, v in actuales.items():
+                if k in pesos and isinstance(v, (int, float)):
+                    lo, hi = LIMITES_PESOS.get(k, (0.1, 10.0))
+                    pesos[k] = round(max(lo, min(hi, float(v))), 4)
+    return pesos
+
+
+def evaluar_y_aprender_jornada(hoy: datetime.date, data_hoy: dict, pesos: dict) -> dict:
+    """
+    Evalúa la proyección guardada para `hoy` contra los resultados reales de `resultados_diarios/{hoy}`
+    y ajusta gradualmente los pesos si aún no se evaluó esta jornada.
+    """
+    hoy_str = hoy.isoformat()
+    eval_ref = db.collection(COLECCION_EVALUACIONES).document(hoy_str)
+    if eval_ref.get().exists:
+        return pesos
+
+    proy_snap = db.collection(COLECCION_PROYECCIONES).document(hoy_str).get()
+    if not proy_snap.exists or not isinstance(data_hoy, dict):
+        return pesos
+
+    proy = proy_snap.to_dict() or {}
+    nums_la = extraer_numeros_sorteo(data_hoy.get("lotto_activo"))
+    nums_lg = extraer_numeros_sorteo(data_hoy.get("la_granjita"))
+    salidos_hoy = set(nums_la + nums_lg)
+    if not salidos_hoy:
+        return pesos
+
+    fijos_dict = proy.get("fijos") if isinstance(proy.get("fijos"), dict) else {}
+    top5_list = proy.get("top_5_probables") if isinstance(proy.get("top_5_probables"), list) else []
+
+    pilares_acertados = []
+    fijos_acertados = []
+    for pilar, info in fijos_dict.items():
+        if isinstance(info, dict) and info.get("numero") is not None:
+            num = normalizar_clave_animal(info["numero"])
+            if num in salidos_hoy:
+                fijos_acertados.append(num)
+                pilares_acertados.append(pilar)
+
+    top5_nums = [
+        normalizar_clave_animal(item.get("numero"))
+        for item in top5_list
+        if isinstance(item, dict) and item.get("numero") is not None
+    ]
+    top5_acertados = [n for n in top5_nums if n in salidos_hoy]
+
+    # Ajuste gradual (±5%) según aciertos reales
+    nuevos_pesos = dict(pesos)
+    mapeo_pilares = {
+        "Deuda_Historica": "deuda_historica",
+        "Vertice_Simetria": "vertice_simetria",
+        "Triangulacion_VIP": "triangulacion_vip",
+        "Mecanica_Ruptura": "mecanica_ruptura",
+        "Espejo_Acuario": "espejo_acuario",
+    }
+
+    for pilar_key, peso_key in mapeo_pilares.items():
+        lo, hi = LIMITES_PESOS[peso_key]
+        factor = 1.05 if pilar_key in pilares_acertados else 0.985
+        nuevos_pesos[peso_key] = round(max(lo, min(hi, nuevos_pesos[peso_key] * factor)), 4)
+
+    if top5_acertados:
+        for k in ("top5_vertice", "top5_triangulacion", "top5_jale_base"):
+            lo, hi = LIMITES_PESOS[k]
+            nuevos_pesos[k] = round(max(lo, min(hi, nuevos_pesos[k] * 1.04)), 4)
+    else:
+        for k in ("top5_vertice", "top5_triangulacion", "top5_jale_base"):
+            lo, hi = LIMITES_PESOS[k]
+            nuevos_pesos[k] = round(max(lo, min(hi, nuevos_pesos[k] * 0.98)), 4)
+
+    resumen_eval = {
+        "fecha": hoy_str,
+        "total_salidos_unicos": len(salidos_hoy),
+        "fijos_acertados": fijos_acertados,
+        "total_fijos_acertados": len(fijos_acertados),
+        "pilares_acertados": pilares_acertados,
+        "top5_acertados": top5_acertados,
+        "total_top5_acertados": len(top5_acertados),
+        "actualizado_en": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }
+
+    eval_ref.set(resumen_eval, merge=True)
+    db.collection(COLECCION_CONFIG).document(DOC_PESOS).set({
+        "valores": nuevos_pesos,
+        "ultima_evaluacion": hoy_str,
+        "updatedAt": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+    }, merge=True)
+
+    return nuevos_pesos
+
+
 def analizar_cinta_dia(data_hoy: dict):
     if not data_hoy:
         return [], [], [], Counter(), Counter(), Counter(), Counter(), None
@@ -368,14 +508,16 @@ def calcular_top_5_probables(
     jales_ordenados: list,
     historico: Counter,
     conteo_term_hoy: Counter,
+    pesos: dict,
 ) -> list:
     terminales_opuestos = {(t + 5) % 10 for t in saturadas}
     if not terminales_opuestos:
         terminales_opuestos.add((vertice + 5) % 10)
 
+    jale_base = pesos.get("top5_jale_base", 3.2)
     pesos_jale = {}
     for idx_j, clave_j in enumerate(jales_ordenados[:8]):
-        pesos_jale[clave_j] = max(1.0, 3.2 - idx_j * 0.35)
+        pesos_jale[clave_j] = max(1.0, jale_base - idx_j * 0.35)
 
     candidatos_puntuados = []
 
@@ -387,17 +529,17 @@ def calcular_top_5_probables(
         puntaje = 0.0
 
         if term == vertice:
-            puntaje += 3.5
+            puntaje += pesos.get("top5_vertice", 3.5)
         if term in bases:
-            puntaje += 2.5
+            puntaje += pesos.get("top5_bases", 2.5)
         if term in terminales_opuestos:
-            puntaje += 2.0
+            puntaje += pesos.get("top5_opuesto", 2.0)
         if clave in triangulaciones:
-            puntaje += 3.5
+            puntaje += pesos.get("top5_triangulacion", 3.5)
         puntaje += pesos_jale.get(clave, 0.0)
 
-        puntaje -= conteo_term_hoy.get(term, 0) * 0.45
-        puntaje -= historico.get(clave, 0) * 0.6
+        puntaje -= conteo_term_hoy.get(term, 0) * pesos.get("penal_term_hoy", 0.45)
+        puntaje -= historico.get(clave, 0) * pesos.get("penal_historico_7d", 0.60)
 
         candidatos_puntuados.append((puntaje, clave))
 
@@ -606,6 +748,12 @@ def generar_proyeccion():
     manana_str = manana.isoformat()
     fecha_info = formatear_fecha_es(manana)
 
+    doc_hoy = db.collection(COLECCION_RESULTADOS).document(hoy_str).get()
+    data_hoy = doc_hoy.to_dict() if doc_hoy.exists else {}
+
+    pesos = cargar_pesos_actuales()
+    pesos = evaluar_y_aprender_jornada(hoy, data_hoy, pesos)
+
     mins_actuales = ahora.hour * 60 + ahora.minute
     if mins_actuales < HORA_CIERRE_MINUTOS:
         print(
@@ -613,9 +761,6 @@ def generar_proyeccion():
             f"La proyección de {manana_str} se genera a partir de las 08:00 PM."
         )
         return
-
-    doc_hoy = db.collection(COLECCION_RESULTADOS).document(hoy_str).get()
-    data_hoy = doc_hoy.to_dict() if doc_hoy.exists else {}
 
     completa, faltantes = jornada_esta_completa(data_hoy)
     if not completa:
@@ -650,16 +795,23 @@ def generar_proyeccion():
     usados = set()
     fijos_raw = {}
 
-    cand_deuda = sorted(universo_nums, key=lambda n: historico.get(n, 0))
+    cand_deuda = sorted(
+        universo_nums,
+        key=lambda n: historico.get(n, 0) / max(0.1, pesos.get("deuda_historica", 1.0))
+    )
     fijos_raw["Deuda_Historica"] = seleccionar_clave_unica(cand_deuda, usados, pool_respaldo)
 
     cand_simetria = list(TERMINALES[vertice][1:]) + list(TERMINALES[vertice][:1])
+    if pesos.get("vertice_simetria", 1.0) >= 1.05 and jales_ordenados:
+        cand_simetria = [n for n in jales_ordenados if int(n[-1]) == vertice] + cand_simetria
     fijos_raw["Vertice_Simetria"] = seleccionar_clave_unica(cand_simetria, usados, pool_respaldo)
 
     if triangulaciones:
         cand_triangulacion = list(triangulaciones) + list(TERMINALES[bases[0]])
     else:
         cand_triangulacion = list(TERMINALES[bases[0]])
+    if pesos.get("triangulacion_vip", 1.0) >= 1.05 and jales_ordenados:
+        cand_triangulacion = list(jales_ordenados[:2]) + cand_triangulacion
     fijos_raw["Triangulacion_VIP"] = seleccionar_clave_unica(cand_triangulacion, usados, pool_respaldo)
 
     if saturadas:
@@ -669,6 +821,8 @@ def generar_proyeccion():
     else:
         t_op_v = (vertice + 5) % 10
         cand_ruptura = list(TERMINALES[t_op_v])
+    if pesos.get("mecanica_ruptura", 1.0) >= 1.05 and jales_ordenados:
+        cand_ruptura = [n for n in jales_ordenados if n in cand_ruptura] + cand_ruptura
     fijos_raw["Mecanica_Ruptura"] = seleccionar_clave_unica(cand_ruptura, usados, pool_respaldo)
 
     v_clave = normalizar_clave_animal(fijos_raw["Vertice_Simetria"])
@@ -677,6 +831,8 @@ def generar_proyeccion():
     else:
         term_v = int(v_clave[-1])
         cand_espejo = [str(term_v)] + list(TERMINALES[term_v])
+    if pesos.get("espejo_acuario", 1.0) >= 1.05 and jales_ordenados:
+        cand_espejo = [n for n in jales_ordenados if n in cand_espejo] + cand_espejo
     fijos_raw["Espejo_Acuario"] = seleccionar_clave_unica(cand_espejo, usados, pool_respaldo)
 
     fijos_formateados = {
@@ -701,6 +857,7 @@ def generar_proyeccion():
         jales_ordenados=jales_ordenados,
         historico=historico,
         conteo_term_hoy=conteo_term_hoy,
+        pesos=pesos,
     )
     resumen_top_5_probables = [item["etiqueta"] for item in top_5_probables]
 
@@ -749,6 +906,7 @@ def generar_proyeccion():
         "resumen_5_fijos": resumen_5_fijos,
         "top_5_probables": top_5_probables,
         "resumen_top_5_probables": resumen_top_5_probables,
+        "pesos_aplicados": pesos,
         "pronostico_titulo": pronostico_titulo,
         "pronostico_html": pronostico_html,
         "analisis_tecnico_titulo": analisis_tecnico_titulo,
